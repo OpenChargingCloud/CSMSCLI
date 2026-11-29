@@ -1,0 +1,72 @@
+# CSMSCLI - the CSMS - as a systemd service.
+#
+#   dotnet publish --configuration Release --runtime linux-x64 --output /opt/csmscli
+#   CSMSCLI --systemd-unit ... > /etc/systemd/system/csmscli.service
+#   systemctl daemon-reload
+#   systemctl enable --now csmscli
+#   journalctl -u csmscli -f
+#
+# There is no command line at the console here - systemd gives the CSMS
+# no terminal - only the one over SSH, on port 22351. Bring your key at the first
+# start, rather than having one made up whose private key would have to be
+# read from /var/lib/csmscli/first-start.txt:
+#   CSMSCLI --systemd-unit --authorize-ssh-key root=/etc/csmscli/you.pub ...
+#   mkdir -p /etc/csmscli; cp you.pub /etc/csmscli/
+#
+# What the CSMS keeps - its configuration, accounts, certificates and SSH host
+# key - lives in /var/lib/csmscli, its log files in /var/log/csmscli.
+
+[Unit]
+Description=OpenChargingCloud CSMSCLI: the CSMS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/csmscli/CSMSCLI
+
+# A crash is restarted. Exit codes 1 and 2 are not: a configuration or a
+# command line the node refused, or a port somebody else holds - starting
+# again changes none of them, and the reason is in the journal.
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=1 2
+TimeoutStopSec=30s
+
+# WatchdogSec=30s
+
+StateDirectory=csmscli
+StateDirectoryMode=0700
+LogsDirectory=csmscli
+LogsDirectoryMode=0700
+ConfigurationDirectory=csmscli
+CacheDirectory=csmscli
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=%C/csmscli
+LimitNOFILE=65536
+
+# Hardening. Not MemoryDenyWriteExecute=yes: the .NET JIT writes the code
+# it then runs.
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# AF_UNIX for the notification socket and the journal, AF_NETLINK for .NET
+# asking the kernel about network interfaces.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
