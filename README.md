@@ -52,7 +52,7 @@ dotnet build CSMSCLI.slnx
 dotnet run --project CSMSCLI
 ```
 
-The build needs the .NET 10 SDK and Node.js: the web interface is built by npm
+The build needs the .NET 11 SDK and Node.js: the web interface is built by npm
 and embedded into the assembly, so the CSMS is one thing to deploy.
 
 Nothing has to be installed globally beside those two. The TypeScript and SASS
@@ -128,6 +128,19 @@ last night - `--log-file <dir>` puts it elsewhere, `--no-log-file` leaves it
 out, and nothing in it is ever deleted. A disk that cannot take the file is
 said once on stderr rather than with every entry; once it can, the file begins
 again with a line saying how many entries are missing from it and since when.
+
+
+### Running it under systemd
+
+On Linux the CSMS runs as a systemd service, as every node of
+[WWCP_Node](libs/WWCP_Node/README.md#running-under-systemd) does: no prompt at
+the console, the command line over SSH alone.
+[`deploy/csmscli.service`](deploy/csmscli.service) is the unit as
+`--systemd-unit` writes it without any other switch.
+
+**[Running the CSMS under systemd](docs/Running-under-systemd.md)** installs
+it step by step: publishing, your SSH key at the first start, the unit,
+where its files are, HTTPS with certbot's certificate, and updating.
 
 
 ### Certificates
