@@ -6,6 +6,10 @@
 #   systemctl enable --now csmscli
 #   journalctl -u csmscli -f
 #
+# With CSMSCLI --systemd-socket ... > /etc/systemd/system/csmscli.socket beside it,
+# systemd holds the ports instead, and hands them over at the start:
+#   systemctl enable --now csmscli.socket
+#
 # There is no command line at the console here - systemd gives the CSMS
 # no terminal - only the one over SSH, on port 22351. Bring your key at the first
 # start, rather than having one made up whose private key would have to be
@@ -29,6 +33,10 @@ ExecStart=/opt/csmscli/CSMSCLI
 # A crash is restarted. Exit codes 1 and 2 are not: a configuration or a
 # command line the node refused, or a port somebody else holds - starting
 # again changes none of them, and the reason is in the journal.
+# 'systemctl reload': the log file opened anew, and the certificates, the
+# connections and the accepted chains read again - not the ports.
+ExecReload=/bin/kill -HUP $MAINPID
+
 Restart=on-failure
 RestartSec=5s
 RestartPreventExitStatus=1 2

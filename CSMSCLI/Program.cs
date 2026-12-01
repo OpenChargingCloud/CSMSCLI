@@ -133,7 +133,12 @@ namespace cloud.charging.open.CSMS.CLI
             // Every node's switches; a CSMS has none of its own.
             var arguments = NodeArguments.Parse(Arguments);
 
-            if (arguments.Refused(Usage) is Int32 refused)
+            // The charging stations' port is the configuration file's, which is
+            // not there when the units are written: its default goes into the
+            // .socket unit beside the web interface and SSH. It listens on every
+            // address, --any or not, as the station server does.
+            if (arguments.Refused(Usage,
+                                  MoreListens: [ $"ListenStream={CSMSNode.DefaultStationServerPort}" ]) is Int32 refused)
                 return refused;
 
             if (arguments.RefuseTheRest(Usage) is Int32 unknown)

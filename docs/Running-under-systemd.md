@@ -83,7 +83,7 @@ systemctl daemon-reload
   `--https`, `--redirect-port` and the others. A port below 1024 gives the
   unit the one capability to bind it, and nothing more. Change the line, write
   the unit again and run `systemctl daemon-reload`. A certificate from
-  certbot takes one more step, see
+  certbot also needs `LoadCredential=`, see
   [HTTPS with certbot's certificate](#https-with-certbots-certificate).
 
 
@@ -137,10 +137,15 @@ The user of the service may not read `/etc/letsencrypt/live/`. Hand the
 certificate and its key to the service with `LoadCredential=`, which systemd
 copies for it at every start to `/run/credentials/csmscli.service/`.
 
-Those copies do not exist yet when the unit is written, and `--https-cert`
-and `--https-key` refuse a file that is not there. So keep the unit as step 3
-wrote it, and put the credentials and the command line with HTTPS into a
-drop-in of its own:
+Name those copies on the command line the unit is written with.
+`--systemd-unit` looks at no file of it, so they need not exist yet:
+
+```
+/opt/csmscli/CSMSCLI --systemd-unit --any --https-cert /run/credentials/csmscli.service/fullchain.pem --https-key /run/credentials/csmscli.service/privkey.pem --redirect-port 80 --authorize-ssh-key root=/etc/csmscli/you.pub > /etc/systemd/system/csmscli.service
+```
+
+Port 80 is below 1024, so the unit gets the capability to bind it. Then add
+the credentials in a drop-in, which stays when the unit is written again:
 
 ```
 systemctl edit csmscli
@@ -150,18 +155,10 @@ systemctl edit csmscli
 [Service]
 LoadCredential=fullchain.pem:/etc/letsencrypt/live/csms.example.org/fullchain.pem
 LoadCredential=privkey.pem:/etc/letsencrypt/live/csms.example.org/privkey.pem
-ExecStart=
-ExecStart=/opt/csmscli/CSMSCLI --any --https-cert /run/credentials/csmscli.service/fullchain.pem --https-key /run/credentials/csmscli.service/privkey.pem --redirect-port 80 --authorize-ssh-key root=/etc/csmscli/you.pub
-# Port 80 is below 1024.
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 ```
 
-The empty `ExecStart=` clears the unit's own before the new one is set.
-Without `--redirect-port 80`, or with ports of 1024 and above only, leave out
-the last three lines. Then:
-
 ```
+systemctl daemon-reload
 systemctl restart csmscli
 ```
 
@@ -170,8 +167,9 @@ The web interface now speaks HTTPS on 2351, and port 80 sends browsers there.
 and its intermediates, certbot's `fullchain.pem`; `--https` alone would take
 the certificate store's TLS identity instead, and the two do not go together.
 
-Make `systemctl restart csmscli` certbot's deploy hook, so that the copies of a
-renewed certificate are made and read.
+Make `systemctl restart csmscli` certbot's deploy hook. systemd copies the
+credentials at a start, so a renewed certificate takes a restart rather than
+a reload.
 
 Behind nginx or another proxy instead, keep the CSMS on the loopback (no
 `--any`) and name the proxy as trusted in the `web` section, as in
@@ -179,6 +177,38 @@ Behind nginx or another proxy instead, keep the CSMS on the loopback (no
 
 The charging stations' port is another listener. Its TLS certificate and the
 chains it accepts are set on the web interface, not with these switches.
+
+
+## Reloading
+
+`systemctl reload csmscli` reads again, without a restart, what the CSMS keeps
+in files and may change while it runs: the certificate store, the connections,
+and the chains the station port accepts for client certificates. It also opens
+the log file anew, for logrotate. The configuration file is not reloaded: its
+ports and addresses take a restart. What could not be read is said in the
+journal. The rest is in WWCP_Node's README,
+[Reloading](../libs/WWCP_Node/README.md#reloading).
+
+
+## Socket activation
+
+With a `.socket` unit beside the service, systemd holds the ports itself and
+hands them over when it starts the CSMS. A station or a browser that connects
+during a restart waits instead of being refused:
+
+```
+/opt/csmscli/CSMSCLI --systemd-socket --any > /etc/systemd/system/csmscli.socket
+systemctl daemon-reload
+systemctl enable --now csmscli.socket csmscli.service
+```
+
+`--systemd-socket` writes the ports of the command line - the web interface,
+SSH and the redirect, on `127.0.0.1` or with `--any` on every address - and
+the charging stations' port 2352, on every address as the station server
+listens. Where the `webSocketServer` section of the configuration names
+another port for the stations, change that `ListenStream=` line to it. A
+socket that no listener takes is said in the journal. More in
+[Socket activation](../libs/WWCP_Node/README.md#socket-activation).
 
 
 ## Updating
@@ -195,6 +225,22 @@ What is in `/var/lib/csmscli` stays as it is. Write the unit again only when
 the command line changes, or when a new version's unit differs from
 [`deploy/csmscli.service`](../deploy/csmscli.service). A drop-in made with
 `systemctl edit` stays as well.
+
+
+## Removing it
+
+```
+systemctl disable --now csmscli.service csmscli.socket
+rm /etc/systemd/system/csmscli.service /etc/systemd/system/csmscli.socket
+rm -r /etc/systemd/system/csmscli.service.d
+systemctl daemon-reload
+rm -r /opt/csmscli /etc/csmscli
+```
+
+Without a `.socket` unit or a drop-in, leave out what is not there. What the
+CSMS kept stays in `/var/lib/private/csmscli` and its log files in
+`/var/log/private/csmscli`, until you remove them yourself - back them up
+first if the CSMS may come back.
 
 
 ## When it does not start

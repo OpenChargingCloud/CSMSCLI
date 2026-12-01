@@ -140,7 +140,8 @@ the console, the command line over SSH alone.
 
 **[Running the CSMS under systemd](docs/Running-under-systemd.md)** installs
 it step by step: publishing, your SSH key at the first start, the unit,
-where its files are, HTTPS with certbot's certificate, and updating.
+where its files are, HTTPS with certbot's certificate, reloading, socket
+activation, updating and removing it.
 
 
 ### Certificates
