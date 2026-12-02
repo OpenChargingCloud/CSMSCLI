@@ -164,7 +164,7 @@ jobs:
         run: |
           set -u
           tmp="$(mktemp -d)"
-          dotnet CSMSCLI/bin/Release/net11.0/CSMSCLI.dll \
+          dotnet CSMSCLI/bin/Release/net11.0/cloud.charging.open.CSMS.dll \
               --port      18125 \
               --ssh-port  22125 \
               --accounts  "$tmp/accounts" \

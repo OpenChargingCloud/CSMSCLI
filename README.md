@@ -138,10 +138,12 @@ the console, the command line over SSH alone.
 [`deploy/csmscli.service`](deploy/csmscli.service) is the unit as
 `--systemd-unit` writes it without any other switch.
 
-**[Running the CSMS under systemd](docs/Running-under-systemd.md)** installs
-it step by step: publishing, your SSH key at the first start, the unit,
-where its files are, HTTPS with certbot's certificate, reloading, socket
-activation, updating and removing it.
+**[Running the CSMS under systemd](docs/systemd.md)** installs it step by
+step: publishing, your SSH key at the first start, the unit, signing in,
+the journal, where its files are, HTTPS with certbot's certificate,
+reloading, socket activation, updating, removing it, and what to do when
+something is wrong. Published, the program is
+`cloud.charging.open.CSMS`.
 
 
 ### Certificates

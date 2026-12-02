@@ -28,7 +28,7 @@ After=network-online.target
 [Service]
 Type=notify
 NotifyAccess=main
-ExecStart=/opt/csmscli/CSMSCLI
+ExecStart=/opt/csmscli/cloud.charging.open.CSMS
 
 # A crash is restarted. Exit codes 1 and 2 are not: a configuration or a
 # command line the node refused, or a port somebody else holds - starting

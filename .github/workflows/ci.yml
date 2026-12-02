@@ -231,7 +231,7 @@ jobs:
         run: |
           set -u
           tmp="$(mktemp -d)"
-          dotnet CSMSCLI/bin/Release/net11.0/CSMSCLI.dll \
+          dotnet CSMSCLI/bin/Release/net11.0/cloud.charging.open.CSMS.dll \
               --port      18125 \
               --ssh-port  22125 \
               --accounts  "$tmp/accounts" \
@@ -323,7 +323,7 @@ jobs:
       # control: the entry assembly loads, its arguments parse, it exits 0.
       - name: The CSMS runs (Windows)
         if: runner.os == 'Windows'
-        run: dotnet CSMSCLI/bin/Release/net11.0/CSMSCLI.dll --help
+        run: dotnet CSMSCLI/bin/Release/net11.0/cloud.charging.open.CSMS.dll --help
 
       # TRX keeps, per test: outcome, duration, error message, stack trace, and
       # the reason an Assert.Ignore gave — which never reaches the console.

@@ -3,9 +3,12 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
+    <Features>$(Features);runtime-async=on</Features>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <RootNamespace>cloud.charging.open.CSMS</RootNamespace>
+    <AssemblyName>cloud.charging.open.CSMS</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
