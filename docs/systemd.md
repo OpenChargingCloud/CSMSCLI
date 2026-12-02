@@ -225,18 +225,12 @@ sudo systemctl edit csmscli
 [Service]
 LoadCredential=fullchain.pem:/etc/letsencrypt/live/csms.example.org/fullchain.pem
 LoadCredential=privkey.pem:/etc/letsencrypt/live/csms.example.org/privkey.pem
-Environment=HOME=/var/lib/csmscli
 ```
 
 ```
 sudo systemctl daemon-reload
 sudo systemctl restart csmscli
 ```
-
-**`HOME=` is needed.** Without a home directory it may write to, .NET turns
-every TLS handshake away under this unit - silently: the CSMS says which
-certificate the web interface shows, and no browser gets through. The unit
-does not set one yet.
 
 The web interface now speaks HTTPS on 2351, and port 80 sends browsers there.
 `--port 443` puts it on the usual port. `--https-cert` names the certificate
@@ -343,7 +337,6 @@ accounts are in there.
 |---|---|
 | `status=1/FAILURE` straight after the start, and no restart | A command line or a configuration the CSMS refused, or a port somebody else holds: "The web interface could not be given port 2351", say. Exit codes 1 and 2 are not restarted, as starting again would change nothing. Fix what the journal names, then `systemctl restart csmscli`. |
 | `--https-cert: there is no file '/run/credentials/csmscli.service/...'` | The drop-in with `LoadCredential=` is missing, or names a file that is not there. |
-| HTTPS: the browser gets no answer, and the journal says nothing | `Environment=HOME=/var/lib/csmscli` is missing from the drop-in - see [HTTPS](#https-with-certbots-certificate). |
 | `no listener of this CSMS is on port 2352` | The charging station server is switched off, or listens on another port than the `.socket` unit's `ListenStream=`. |
 | `Read-only file system` naming a path below `/opt/csmscli` | Something tried to write next to the program. That is a bug - please report it. |
 | `Watchdog timeout` | The CSMS did not say it was alive within `WatchdogSec=`. systemd kills it and starts it again. |
