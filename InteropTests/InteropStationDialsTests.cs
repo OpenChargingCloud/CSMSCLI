@@ -43,8 +43,8 @@ namespace cloud.charging.open.Interop
     /// The basic case, the way round a charging station is usually set up:
     /// the real charging station dials the real CSMS on its station port,
     /// signs in with a password, says that it started, and is asked things
-    /// by the CSMS over the line it opened. OCPP 2.1 alone: a CSMS connects
-    /// in nothing else (CSMS.Node16).
+    /// by the CSMS over the line it opened. The station port offers OCPP 2.1
+    /// and OCPP 1.6, each served by a node of its own (CSMS.Node16).
     /// </summary>
     [TestFixture, NonParallelizable]
     public class InteropStationDialsTests
@@ -80,7 +80,7 @@ namespace cloud.charging.open.Interop
                                     new JProperty("address",               "127.0.0.1"),
                                     new JProperty("port",                  TestPorts.Free().ToUInt16()),
                                     new JProperty("clientAuthentication",  new JArray("httpAuthWithoutTLS")),
-                                    new JProperty("subprotocols",          new JArray("ocpp2.1"))
+                                    new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp1.6"))
                                 ))
                             );
 
@@ -212,6 +212,35 @@ namespace cloud.charging.open.Interop
 
             // And the CSMS asks the station something, over the line the
             // station opened.
+            var installed = await csms.InstalledOn(StationName);
+
+            Assert.That(installed.Asked, Is.True, $"{installed.Answer} {installed.Detail}{Log}");
+
+            TestContext.Out.WriteLine($"GetInstalledCertificateIds: {installed.Answer} {installed.Detail}");
+            TestContext.Out.WriteLine(Log);
+
+        }
+
+        [Test]
+        public async Task TheStationDialsTheCSMSInOCPP16_AndIsAccepted()
+        {
+
+            var id = await AStationThatDials("OCPP1.6");
+
+            await Until(() => StationTakesItForConnected(id),  "The station taking the CSMS for connected in OCPP 1.6");
+            await Until(() => csms!.IsConnected(StationName),  "The CSMS taking the station of OCPP 1.6 for connected");
+
+            // The station says that it started, and the central system of
+            // OCPP 1.6 of the CSMS accepts it.
+            await Until(() => stationSaid.Any(line => line.Contains("the CSMS accepted this station's OCPP 1.6")),
+                        "The CSMS accepting the BootNotification of the station of OCPP 1.6");
+
+            Assert.That(csms!.ConnectedStations, Does.Contain(StationName));
+
+            Assert.That(csms.StationConnections.Single(connection => connection.Station == StationName).OCPPVersion, Is.EqualTo("1.6"));
+
+            // And the CSMS asks the station something in OCPP 1.6, over the
+            // line the station opened.
             var installed = await csms.InstalledOn(StationName);
 
             Assert.That(installed.Asked, Is.True, $"{installed.Answer} {installed.Detail}{Log}");

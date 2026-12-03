@@ -431,18 +431,19 @@ says 22350:
 
 ### Operating the charging stations
 
-`connections` lists the charging stations connected now: from where, how many
-WebSocket frames went each way and how long ago the last did - or that one is
-connected over SSH. `use` chooses one of them, and from then on the OCPP
-commands of the OCPP library go to it: `reset`, `remoteStart`, `remoteStop`,
-`changeAvailability`, `getBaseReport`, `getReport`, `triggerMessage`,
-`installCertificate`, `setChargingProfile`, `getLog` and the
-rest. Tab offers them once a station is chosen, and the prompt says which one is;
-`use -` chooses none again.
+`connections` lists the charging stations connected now: in which version of
+OCPP, from where, how many WebSocket frames went each way and how long ago the
+last did - or that one is connected over SSH. `use` chooses one of them, and
+from then on the OCPP commands of the OCPP library go to it: `reset`,
+`remoteStart`, `remoteStop`, `changeAvailability`, `getBaseReport`, `getReport`,
+`triggerMessage`, `installCertificate`, `setChargingProfile`, `getLog` and the
+rest - those of OCPP 1.6 to a station of OCPP 1.6, `getConfiguration` and
+`changeConfiguration` among them. Tab offers them once a station is chosen, and
+the prompt says which one is; `use -` chooses none again.
 
 ```
 csms001> use cs001
-Using the charging station 'cs001': the OCPP commands go to it.
+Using the charging station 'cs001': the OCPP 2.1 commands go to it.
 csms001 [cs001]> reset immediate
 reset immediate => 34,5361 ms
 {
@@ -461,6 +462,43 @@ The library's own `queryDNS` is left out, for the node's: `stationQueryDNS` is
 the same question to a station. All of this - the commands, `use`,
 `connections` and the command line itself - is the CSMS library's, in
 `libs/CSMS/CSMS/CommandLine`, so a CSMS run by another program has it too.
+
+
+### Charging stations of OCPP 1.6
+
+The station port serves OCPP 1.6 beside OCPP 2.1. A file that names no
+subprotocols offers all three; one that names them offers OCPP 1.6 only where
+it says so:
+
+```json
+"webSocketServer": { "subprotocols": [ "ocpp2.1", "ocpp2.0.1", "ocpp1.6" ] }
+```
+
+A WebSocket that asks for `ocpp1.6` is handed to an OCPP 1.6 node of its own,
+under the same name as the one of OCPP 2.1. A station of OCPP 1.6 is let in at
+the same door and held to the same rules: its login, its rights, and that it
+speaks for itself alone. What this CSMS does for a station of OCPP 2.1 it does
+for one of OCPP 1.6, in the messages of OCPP 1.6:
+
+- its cards are answered by what the roaming partners said of them, when it
+  asks with an `Authorize` and when it starts a transaction with a card it
+  did not ask about - in the fewer words of OCPP 1.6, where a card nobody
+  sent is `Invalid`;
+- its connector *n* is the EVSE *n* of the location it stands at: what a
+  `StatusNotification` says of it goes to the roaming partners, the connector
+  0 - the station as a whole - to nobody, and an `UNLOCK_CONNECTOR` is an
+  `UnlockConnector` of that connector, `NOT_SUPPORTED` where the station says
+  it cannot;
+- its certificate is signed by the PKI as one of OCPP 2.1 is, sent with a
+  `CertificateSigned` and renewed with an `ExtendedTriggerMessage` of
+  `SignChargePointCertificate`; its roots are the same roots, the
+  `CSMSRootCertificate` installed as its `CentralSystemRootCertificate`.
+
+What OCPP 1.6 has no message for stays OCPP 2.1's: whether a certificate is
+revoked (`GetCertificateStatus`), the SSH keys a station enrols
+(`SignSSHKey`), the overlay network and the key pins of the stations behind a
+local controller. The CSMS itself connects to stations and controllers in
+OCPP 2.1 alone.
 
 
 ### Against the real station and the real local controller
