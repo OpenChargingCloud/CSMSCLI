@@ -59,6 +59,7 @@ namespace cloud.charging.open.Interop
         private TheCSMS?     csms;
         private TheStation?  station;
         private TestCA?      ca;
+        private String?      stationLogin;
 
         private readonly ConcurrentQueue<String>  csmsSaid     = new ();
         private readonly ConcurrentQueue<String>  stationSaid  = new ();
@@ -146,13 +147,23 @@ namespace cloud.charging.open.Interop
         /// <summary>
         /// The station, with one connection to the CSMS written down, booted.
         /// </summary>
-        private async Task<String> AStationThatDials(String Version, String Password = ThePassword, String Scheme = "ws")
+        private async Task<String> AStationThatDials(String     Version,
+                                                     String     Password     = ThePassword,
+                                                     String     Scheme       = "ws",
+                                                     TimeSpan?  Retry        = null,
+                                                     TimeSpan?  RetryMax     = null)
         {
 
             var stationDirectory  = Path.Combine(directory, "station");
             var made              = TestStations.New(stationDirectory, TestStations.Offline);
 
             made.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+
+            // How long the station waits before it dials again after a final
+            // answer such as a 401: five minutes and at most an hour, unless
+            // a test cannot wait that long.
+            if (Retry    is not null) made.FinalAnswerRetry     = Retry.Value;
+            if (RetryMax is not null) made.FinalAnswerRetryMax  = RetryMax.Value;
 
             // Over TLS the station believes the authority that issued the
             // certificate of the CSMS's station port, and nothing else.
@@ -164,6 +175,8 @@ namespace cloud.charging.open.Interop
 
             Assert.That(made.Connections.TryAddPasswordAuthentication(User_Id.Parse(StationName), Password, I18NString.Create("CSMS login"), out var login, out var error),
                         Is.True, error);
+
+            stationLogin  = login;
 
             Assert.That(made.Connections.TryAddConnection(I18NString.Create($"The CSMS, OCPP {Version}"),
                                                           org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse($"{Scheme}://127.0.0.1:{csms!.OCPPServerSettings.TCPPort}/{StationName}"),
@@ -223,6 +236,60 @@ namespace cloud.charging.open.Interop
             });
 
             TestContext.Out.WriteLine(station!.ConnectionStates[id].Said);
+
+        }
+
+        [Test]
+        public async Task AStationTurnedAwayDialsAgain_AndGetsInOnceTheCSMSKnowsIt()
+        {
+
+            const String ItsPassword = "what-the-station-was-given-instead";
+
+            var id = await AStationThatDials("OCPP2.1", Password: ItsPassword, Retry: TimeSpan.FromSeconds(1), RetryMax: TimeSpan.FromSeconds(2));
+
+            // Turned away, and said to be tried again rather than given up on.
+            await Until(() => stationSaid.Any(line => line.Contains("401") && line.Contains("tried again in")),
+                        "The station saying that it was turned away and tries again");
+
+            Assert.That(csms!.IsConnected(StationName), Is.False);
+
+            // The CSMS is told what the station signs in with ...
+            Assert.That(csms.WebSocketLogins.TrySetPasswordAuthentication(User_Id.Parse(StationName), ItsPassword, null, I18NString.Create("The charging station"), out var error),
+                        Is.True, error);
+
+            // ... and the station gets in by itself, at its next attempt.
+            await Until(() => StationTakesItForConnected(id),  "The station dialling again and getting in");
+            await Until(() => csms.IsConnected(StationName),   "The CSMS taking the station for connected");
+
+            await Until(() => stationSaid.Any(line => line.Contains("the CSMS accepted this station's OCPP")),
+                        "The CSMS accepting the BootNotification of the station");
+
+            TestContext.Out.WriteLine(Log);
+
+        }
+
+        [Test]
+        public async Task AStationTurnedAwayDialsAtOnceWhenItsPasswordIsCorrected()
+        {
+
+            // The wait as it comes: five minutes, longer than this test runs.
+            var id = await AStationThatDials("OCPP2.1", Password: "not-what-the-csms-wrote-down-0");
+
+            await Until(() => stationSaid.Any(line => line.Contains("401") && line.Contains("tried again in 5 min")),
+                        "The station saying that it was turned away and tries again in five minutes");
+
+            // Somebody gives the station the password the CSMS knows: dialled
+            // at once, not after the five minutes.
+            Assert.That(station!.Connections.TryUpdateBasicAuthentication(stationLogin, User_Id.Parse(StationName), ThePassword, I18NString.Create("CSMS login"), out var error),
+                        Is.True, error);
+
+            await Until(() => StationTakesItForConnected(id),  "The station dialling at once after its password was corrected", Seconds: 20);
+            await Until(() => csms!.IsConnected(StationName),  "The CSMS taking the station for connected");
+
+            await Until(() => stationSaid.Any(line => line.Contains("the CSMS accepted this station's OCPP")),
+                        "The CSMS accepting the BootNotification of the station");
+
+            TestContext.Out.WriteLine(Log);
 
         }
 
