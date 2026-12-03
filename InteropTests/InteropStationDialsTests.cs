@@ -294,6 +294,42 @@ namespace cloud.charging.open.Interop
         }
 
         [Test]
+        public async Task AStationTurnedAwayDialsAtOnceWhenItsConnectionIsSavedAsItIs()
+        {
+
+            const String ItsPassword = "what-the-station-was-given-instead";
+
+            // The wait as it comes: five minutes, longer than this test runs.
+            var id = await AStationThatDials("OCPP2.1", Password: ItsPassword);
+
+            await Until(() => stationSaid.Any(line => line.Contains("401") && line.Contains("tried again in 5 min")),
+                        "The station saying that it was turned away and tries again in five minutes");
+
+            // The CSMS learns what the station signs in with ...
+            Assert.That(csms!.WebSocketLogins.TrySetPasswordAuthentication(User_Id.Parse(StationName), ItsPassword, null, I18NString.Create("The charging station"), out var error),
+                        Is.True, error);
+
+            // ... and somebody saves the station's connection without changing
+            // anything in it: dialled at once, not after the five minutes.
+            Assert.That(station!.Connections.TryUpdateConnection(id,
+                                                                 I18NString.Create("The CSMS, OCPP OCPP2.1"),
+                                                                 org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse($"ws://127.0.0.1:{csms.OCPPServerSettings.TCPPort}/{StationName}"),
+                                                                 "CSMS", true, stationLogin, null,
+                                                                 out error,
+                                                                 OCPPVersion: "OCPP2.1"),
+                        Is.True, error);
+
+            await Until(() => StationTakesItForConnected(id),  "The station dialling at once after its connection was saved", Seconds: 20);
+            await Until(() => csms.IsConnected(StationName),   "The CSMS taking the station for connected");
+
+            await Until(() => stationSaid.Any(line => line.Contains("the CSMS accepted this station's OCPP")),
+                        "The CSMS accepting the BootNotification of the station");
+
+            TestContext.Out.WriteLine(Log);
+
+        }
+
+        [Test]
         public async Task AStationWhoseCSMSWasRestartedComesBack()
         {
 
