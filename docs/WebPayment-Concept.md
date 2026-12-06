@@ -232,18 +232,17 @@ trying to sweep the space of IDs.
   tariff are recorded in the payment session. Settlement uses that state.
   A later change to the tariff does not touch the running charge.
 - **Presentation.** Gross prices, in the order kWh, minute, session, rest.
-  The duties under AFIR Art. 5 and the German Price Indication Ordinance
-  (PAngV) are to be checked against the text again before phase 3. The
-  amount held is stated before paying.
+  The amount held is stated before paying. What AFIR Art. 5 and the German
+  Price Indication Ordinance (PAngV) ask of it is in section 12.
 - **Station.** For OCPP 2.1 stations the same tariff can also go to the
   display through `SetDefaultTariff`. Screen and phone then agree. This is
   optional, see phase 4.
 
 ## 8. Payment provider
 
-- **Interface `IWebPaymentProvider`**: `PreAuthorize(amount, currency,
-  returnURL)` → redirect, `Capture(amount)`, `Cancel()`,
-  `VerifyWebhook(request)`.
+- **Interface `IWebPaymentProvider`**: `Hold(session, amount, currency)`
+  → payment id and redirect, `Capture(payment, amount)`, `Cancel(payment)`,
+  `TryVerifyWebhook(header, body, now)` → the event, or why not.
 - **Card data never touches the CSMS.** It goes through the PSP's hosted
   page or redirect. That keeps the CSP strict and the PCI scope minimal.
 - **First provider: `FakePSP`** for the test bench and the tests. It runs
@@ -263,7 +262,7 @@ trying to sweep the space of IDs.
 | E3 | `{payId}` as a placeholder of the station, or written literally into the template | a placeholder; the value comes from the station's file or through `SetVariables` |
 | E4 | Port 2353 as the default | yes |
 | E5 | `IdTokenType` for web payments | check against the OCPP 2.1 edition, add the missing type to WWCP_OCPP |
-| E6 | First real PSP | open |
+| E6 | First real PSP | phase 3 without one: settlement, capture, receipt and signed webhooks against FakePSP; the provider follows |
 | E7 | Receipt by e-mail (needs SMTP) or only as a page/PDF | a page first |
 | E8 | OCPP 1.6 stations | phase 4: `RemoteStartTransaction` and the vendor extensions `NotifyWebPayment*` |
 
@@ -290,9 +289,32 @@ through `check`, `pay` (FakePSP ok), charging and stop to the receipt. Plus
 the same flows with a declined payment, a timeout, a disconnected station
 and a restart of the CSMS during the charge.
 
-**Phase 3 – a real PSP and settlement.** A provider adapter with webhook
-verification, capture after `TransactionEvent Ended`, and a receipt. The
-AFIR and price indication duties are checked again.
+**Phase 3 – settlement, capture, receipt (without a real PSP yet).**
+Done:
+
+- *Settlement* (`WebPaymentSettlement`) from the OCPI tariff frozen at
+  "pay" and the meter readings of the TransactionEvents. The charge is cut
+  wherever a restriction may change (local time of day and day, energy,
+  duration, each reading); each piece is priced by the first element that
+  holds, ENERGY for what flowed, TIME while charging, PARKING_TIME while the
+  car stood (`chargingState`), FLAT once at the start. Step sizes round the
+  whole of a dimension up. Power restrictions use the mean power of a piece;
+  elements for a current or a reservation are never applied. Money is
+  rounded to the cent line by line; min/max price are a line of their own.
+- *Limit.* Once the settlement reaches the amount held, the CSMS sends
+  `RequestStopTransaction` once; at most the amount held is taken.
+- *Capture* after `Ended`, or a release where nothing is owed. A provider
+  that cannot is tried again by the sweep with backoff (10 tries, at most
+  an hour apart), across restarts; then "failed" and an error in the log.
+- *Webhooks* at `POST /api/webhooks/{provider}`, believed only with a valid
+  HMAC-SHA256 signature (`t=…,v1=…`), at most 5 minutes old, each event id
+  once. A hold of another amount or currency starts nothing. FakePSP's
+  decision now goes through the same check.
+- *Receipt* with number, issuer (`webPayments.issuer`), lines, net, VAT by
+  rate, total, held/taken/released.
+
+Still open: the adapter of a real provider (E6), and the points of
+section 12.
 
 **Phase 4 – rounding off.** OCPP 1.6 stations, languages (de/en first),
 `SetDefaultTariff` to the display, and a link to the transparency record
@@ -308,3 +330,32 @@ AFIR and price indication duties are checked again.
   send neither `NotifyWebPaymentStarted` nor `RequestStartTransaction`. The
   page then says "does not work – station not reachable" before anybody
   pays.
+
+## 12. Legal check (phase 3)
+
+*Not legal advice.* What follows compares the page with the texts as read on
+6 December 2026. It is meant to show where to look, not to replace a lawyer.
+Only PAngV § 14 and UStDV § 33 were read word for word. The AFIR article was
+read partly in full and partly through a summary, so its wording must be
+checked before relying on it. The LSV could not be loaded and is **not
+checked**.
+
+| Rule | What it asks | Where the page stands |
+|---|---|---|
+| AFIR Art. 5(1) – payment methods | For recharging points deployed from 13 April 2024: a card reader, a contactless device, or – **below 50 kW only** – a secure internet payment such as a QR code. From **1 January 2027**, points of 50 kW or more on the TEN-T network and on safe and secure parking areas need a card reader or a contactless device, older ones included. | The web payment page is enough on its own only below 50 kW. At 50 kW or more it can be offered besides a terminal, not instead of one. The CSMS does not check this; whoever configures `webPayments.stations` must. |
+| AFIR Art. 5(3) – the price | Reasonable, easily and clearly comparable, transparent and non-discriminatory. | The page shows the whole tariff, every element, before paying. |
+| AFIR Art. 5(4), recital 33 – shown before the charge | At 50 kW or more, the price is based on the price per kWh, and a fee per minute against long occupancy may be added. Below 50 kW, all components are shown, in this order: per kWh, per minute, per session, the rest. If the price is on a webpage, it must be on the page that is paid on, and shown before the charge starts. | The order is kWh, time, session, parking (`AdHocTariff`) ✓. The price is on the same page, before "pay" ✓. **Open:** time is shown per hour, not per minute. **Open:** a tariff without an ENERGY price is offered at any power. |
+| AFIR – after the charge | No rule about receipts found. | – |
+| PAngV § 14(2) | The price per kWh (Arbeitspreis) is shown at the charging point. Where a web-based system is used, the system shows it, at the latest before charging starts. | ✓ The view shows it before "pay". **Open**, as for AFIR: a tariff without an ENERGY price has no Arbeitspreis. |
+| PAngV § 14(3), (4) | Any other price is shown in full next to the Arbeitspreis. The unit is 1 kWh. | ✓ All prices are on one card. The unit is kWh. |
+| UStDV § 33 – invoice of up to 250 € | The issuer's full name and address, the date, the quantity and kind of the service, and the gross amount with the tax rate. | ✓ With `webPayments.issuer` configured: issuer, date, lines with quantities, total and VAT by rate. Without it, the receipt says it is not an invoice. **Open:** `holdAmount` may be up to 1000 €, and above 250 € gross a full invoice is needed (§ 14 UStG), which an anonymous page cannot write. Proposal: limit the hold to 250 € where the receipt is to serve as an invoice. |
+| Calibration law (MessEG/MessEV, not read here) | Billing on calibrated meter values that the customer can check. | The total energy is the difference between the station's readings. The split between tariff periods is **interpolated** between readings, which is a calculation, not a measurement. Whether that is admissible for time-of-day tariffs needs checking, together with the transparency record of phase 4. |
+| LSV § 4 | Not loaded (gesetze-im-internet.de answered 404). | **Not checked.** |
+
+Follow-up from this check, for phase 4 or earlier:
+
+1. Show time prices per minute (AFIR Art. 5(4)).
+2. A warning (or a refusal) for an ad hoc tariff without an ENERGY price.
+3. Cap `holdAmount` at 250 € where `issuer` is set, or explain why not.
+4. Check the calibration-law question about interpolated tariff periods.
+5. Read LSV § 4 in force and the full AFIR Art. 5 text.

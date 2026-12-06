@@ -434,14 +434,16 @@ namespace cloud.charging.open.Interop
             Assert.That(station.Transactions.Of(transaction.Id)?.StopReason, Is.EqualTo("Remote"));
 
             // The receipt: the station reads no meter, so nothing was charged
-            // for - and nothing was taken but what it cost.
+            // for - and what was held is let go of, not taken at nought.
             var receipt = (await Get(phone, $"api/sessions/{session}/receipt"))["receipt"]!;
 
             Assert.That(receipt.Value<String>("tariffId"),  Is.EqualTo(TariffId));
-            Assert.That(receipt.Value<Decimal>("cost"),     Is.EqualTo(receipt.Value<Decimal>("captured")));
+            Assert.That(receipt.Value<Decimal>("cost"),     Is.EqualTo(0m));
+            Assert.That(receipt.Value<Decimal>("captured"), Is.EqualTo(0m));
+            Assert.That(receipt["settlement"]?.Type,        Is.EqualTo(JTokenType.Object), "settled line by line, by the OCPI tariff it was paid for at");
             Assert.That(ended["receipt"]?.Type,             Is.EqualTo(JTokenType.Object));
 
-            await Until(() => Provider().Get(payment)?.State == "captured", "The CSMS taking what the charge cost");
+            await Until(() => Provider().Get(payment)?.State == "cancelled", "The CSMS letting go of what was held");
 
             TestContext.Out.WriteLine(Log);
 
