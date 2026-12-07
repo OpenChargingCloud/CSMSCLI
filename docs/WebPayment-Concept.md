@@ -206,6 +206,8 @@ state, and only with the session ID.
 | `POST /api/psp/{provider}/webhook` | the PSP's result, signed and checked per provider |
 | `POST /api/sessions/{id}/stop` | stop, with proof of holding the session |
 | `GET /api/sessions/{id}/receipt` | the receipt after settlement |
+| `GET /api/sessions/{id}/receipt/ocmf` | the document the meter signed, as a file (`404` where there is none) |
+| `GET /api/sessions/{id}/receipt/chargy` | the transparency record of Chargy, as a file (`404` where there is none) |
 | `GET /s/{id}` | the SPA for an existing session |
 
 JSON is sent with `Cache-Control: no-store`. The size of every request is
@@ -343,6 +345,21 @@ Done so far:
   of OCPI changes; the tariff id is `{id}@{last_updated}`. A refusal is
   only logged: the page shows the price all the same. The station side
   (the price on the kiosk display) is still open.
+- *What the meter signed, on the receipt.* The CSMS keeps the OCMF
+  document the station sends with the end of the transaction - in the
+  `signedMeterValue` of the `Ended` TransactionEvent (OCPP 2.1, with
+  the meter's public key), or as a `SignedData` value in the
+  `transactionData` of `StopTransaction` (OCPP 1.6, without a key). It
+  checks it with ChargyCore, and the receipt says what it found:
+  signed and valid, not valid, signed but without the key (it is on
+  the meter), or nothing signed at all. Two files go with it, on the
+  same terms as the receipt: the OCMF document, which most
+  transparency software reads, and the transparency record of Chargy,
+  which carries the same document and what OCMF has no place for -
+  the operator, the location with its address, the station and EVSE,
+  the tariff and what each part of the charge cost. Instead of a link
+  to a Chargy LiveLink service, the files are offered to be saved and
+  checked offline.
 
 ## 11. Deliberately left out
 
