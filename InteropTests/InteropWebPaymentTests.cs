@@ -187,9 +187,10 @@ namespace cloud.charging.open.Interop
 
         /// <summary>
         /// The station, with one EVSE and its QR code, dialling the CSMS over
-        /// OCPP 2.1 - and standing available at the CSMS's location.
+        /// OCPP 2.1, or the version given - and standing available at the
+        /// CSMS's location.
         /// </summary>
-        private async Task AStationThatDials()
+        private async Task AStationThatDials(String Version = "OCPP2.1")
         {
 
             var stationDirectory  = Path.Combine(directory, "station");
@@ -222,11 +223,11 @@ namespace cloud.charging.open.Interop
             Assert.That(made.Connections.TryAddPasswordAuthentication(User_Id.Parse(StationName), ThePassword, I18NString.Create("CSMS login"), out var login, out var error),
                         Is.True, error);
 
-            Assert.That(made.Connections.TryAddConnection(I18NString.Create("The CSMS, OCPP 2.1"),
+            Assert.That(made.Connections.TryAddConnection(I18NString.Create($"The CSMS, {Version}"),
                                                           org.GraphDefined.Vanaheimr.Hermod.HTTP.URL.Parse($"ws://127.0.0.1:{csms.OCPPServerSettings.TCPPort}/{StationName}"),
                                                           "CSMS", true, login, null,
                                                           out _, out error,
-                                                          OCPPVersion: "OCPP2.1"),
+                                                          OCPPVersion: Version),
                         Is.True, error);
 
             station = await TestStations.Booted(made, stationDirectory);
@@ -388,13 +389,19 @@ namespace cloud.charging.open.Interop
         #endregion
 
 
-        #region FromTheQRCodeToTheReceipt()
+        #region FromTheQRCodeToTheReceipt(Version)
 
-        [Test]
-        public async Task FromTheQRCodeToTheReceipt()
+        /// <summary>
+        /// From the code on the display to the receipt - over OCPP 2.1, and
+        /// over OCPP 1.6 with the vendor DataTransfers and
+        /// RemoteStart/StopTransaction.
+        /// </summary>
+        [TestCase("OCPP2.1")]
+        [TestCase("OCPP1.6")]
+        public async Task FromTheQRCodeToTheReceipt(String Version)
         {
 
-            await AStationThatDials();
+            await AStationThatDials(Version);
 
             using var phone = Phone();
 
@@ -418,8 +425,13 @@ namespace cloud.charging.open.Interop
 
             var transaction = station!.Transactions.RunningAt(1);
             Assert.That(transaction,                Is.Not.Null);
-            Assert.That(transaction!.RemoteStartId, Is.Not.Null);
-            Assert.That(transaction.TokenType,      Is.EqualTo("Central"));
+            Assert.That(transaction!.TokenType,     Is.EqualTo("Central"));
+
+            // OCPP 1.6 has no id of a remote start: the token says it.
+            if (Version == "OCPP2.1")
+                Assert.That(transaction.RemoteStartId, Is.Not.Null);
+            else
+                Assert.That(transaction.Token, Has.Length.LessThanOrEqualTo(20).And.StartWith("WP"));
 
             // Somebody else's key stops nothing; the phone's does.
             Assert.That((await Post(phone, $"api/sessions/{session}/stop", new JObject(new JProperty("key", "not-the-key")))).Value<String>("reason"),
@@ -431,7 +443,6 @@ namespace cloud.charging.open.Interop
             var ended = await StateOf(phone, session, "ended");
 
             Assert.That(OnTheDisplay["session"]?.Type,  Is.Not.EqualTo(JTokenType.Object), "the station charges on");
-            Assert.That(station.Transactions.Of(transaction.Id)?.StopReason, Is.EqualTo("Remote"));
 
             // The receipt: the station reads no meter, so nothing was charged
             // for - and what was held is let go of, not taken at nought.
@@ -443,6 +454,11 @@ namespace cloud.charging.open.Interop
             Assert.That(receipt["settlement"]?.Type,        Is.EqualTo(JTokenType.Object), "settled line by line, by the OCPI tariff it was paid for at");
             Assert.That(ended["receipt"]?.Type,             Is.EqualTo(JTokenType.Object));
 
+            // Why it ended, as the station told the CSMS: stopped from afar.
+            // The station itself lets go of a transaction once its end was
+            // taken, so it is asked of the receipt.
+            Assert.That(receipt.Value<String>("stoppedReason"), Is.EqualTo("Remote"));
+
             await Until(() => Provider().Get(payment)?.State == "cancelled", "The CSMS letting go of what was held");
 
             TestContext.Out.WriteLine(Log);
@@ -451,13 +467,14 @@ namespace cloud.charging.open.Interop
 
         #endregion
 
-        #region ADeclinedPaymentGivesTheEVSEFree()
+        #region ADeclinedPaymentGivesTheEVSEFree(Version)
 
-        [Test]
-        public async Task ADeclinedPaymentGivesTheEVSEFree()
+        [TestCase("OCPP2.1")]
+        [TestCase("OCPP1.6")]
+        public async Task ADeclinedPaymentGivesTheEVSEFree(String Version)
         {
 
-            await AStationThatDials();
+            await AStationThatDials(Version);
 
             using var phone = Phone();
 

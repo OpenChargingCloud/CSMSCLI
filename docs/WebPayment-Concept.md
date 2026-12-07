@@ -320,6 +320,30 @@ section 12.
 `SetDefaultTariff` to the display, and a link to the transparency record
 (Chargy LiveLink from ChargyCore) on the receipt.
 
+Done so far:
+
+- *OCPP 1.6.* The same session, started with `RemoteStartTransaction`
+  and a token of 20 characters (`WP` and 18 hex digits, as long as an
+  idTag may be), at the connector that is the EVSE. The station's
+  `StartTransaction` with that token names the transaction (the CSMS
+  gives its id); `MeterValues` carry the readings (Wh or kWh, plain
+  values only), `StatusNotification` whether the car takes energy
+  (`Charging`; not: `SuspendedEV`, `SuspendedEVSE`, `Finishing`), and
+  `StopTransaction` the end. Stopped with `RemoteStopTransaction` - on
+  the phone, or by the CSMS once the amount held is spent, as OCPP 1.6
+  has no limit of cost. `NotifyWebPaymentStarted`/`Failed` are
+  DataTransfers of the vendor `cloud.charging.open`, `{connectorId,
+  timeout}` and `{connectorId, errorMessage}`. The station answers them
+  and the remote start/stop over OCPP 1.6 as over OCPP 2.1.
+- *Section 12, points 1-3:* time prices per minute, no sale without a
+  price per kWh, the hold at most 250 € where `issuer` is set.
+- *SetDefaultTariff (CSMS).* Each EVSE of an OCPP 2.1 station of the
+  page is given its ad hoc tariff, net with the VAT as a tax rate, once
+  it reports its status after a registration and again when the tariff
+  of OCPI changes; the tariff id is `{id}@{last_updated}`. A refusal is
+  only logged: the page shows the price all the same. The station side
+  (the price on the kiosk display) is still open.
+
 ## 11. Deliberately left out
 
 - Accounts, contracts, stored payment methods. Whoever comes back is a
@@ -344,18 +368,21 @@ checked**.
 |---|---|---|
 | AFIR Art. 5(1) – payment methods | For recharging points deployed from 13 April 2024: a card reader, a contactless device, or – **below 50 kW only** – a secure internet payment such as a QR code. From **1 January 2027**, points of 50 kW or more on the TEN-T network and on safe and secure parking areas need a card reader or a contactless device, older ones included. | The web payment page is enough on its own only below 50 kW. At 50 kW or more it can be offered besides a terminal, not instead of one. The CSMS does not check this; whoever configures `webPayments.stations` must. |
 | AFIR Art. 5(3) – the price | Reasonable, easily and clearly comparable, transparent and non-discriminatory. | The page shows the whole tariff, every element, before paying. |
-| AFIR Art. 5(4), recital 33 – shown before the charge | At 50 kW or more, the price is based on the price per kWh, and a fee per minute against long occupancy may be added. Below 50 kW, all components are shown, in this order: per kWh, per minute, per session, the rest. If the price is on a webpage, it must be on the page that is paid on, and shown before the charge starts. | The order is kWh, time, session, parking (`AdHocTariff`) ✓. The price is on the same page, before "pay" ✓. **Open:** time is shown per hour, not per minute. **Open:** a tariff without an ENERGY price is offered at any power. |
+| AFIR Art. 5(4), recital 33 – shown before the charge | At 50 kW or more, the price is based on the price per kWh, and a fee per minute against long occupancy may be added. Below 50 kW, all components are shown, in this order: per kWh, per minute, per session, the rest. If the price is on a webpage, it must be on the page that is paid on, and shown before the charge starts. | The order is kWh, time, session, parking (`AdHocTariff`) ✓. The price is on the same page, before "pay" ✓. Time is shown per minute ✓ (phase 4). A tariff without an ENERGY price is not sold ✓ (phase 4). |
 | AFIR – after the charge | No rule about receipts found. | – |
-| PAngV § 14(2) | The price per kWh (Arbeitspreis) is shown at the charging point. Where a web-based system is used, the system shows it, at the latest before charging starts. | ✓ The view shows it before "pay". **Open**, as for AFIR: a tariff without an ENERGY price has no Arbeitspreis. |
+| PAngV § 14(2) | The price per kWh (Arbeitspreis) is shown at the charging point. Where a web-based system is used, the system shows it, at the latest before charging starts. | ✓ The view shows it before "pay". A tariff without an ENERGY price, which has no Arbeitspreis, is not sold ✓ (phase 4). |
 | PAngV § 14(3), (4) | Any other price is shown in full next to the Arbeitspreis. The unit is 1 kWh. | ✓ All prices are on one card. The unit is kWh. |
-| UStDV § 33 – invoice of up to 250 € | The issuer's full name and address, the date, the quantity and kind of the service, and the gross amount with the tax rate. | ✓ With `webPayments.issuer` configured: issuer, date, lines with quantities, total and VAT by rate. Without it, the receipt says it is not an invoice. **Open:** `holdAmount` may be up to 1000 €, and above 250 € gross a full invoice is needed (§ 14 UStG), which an anonymous page cannot write. Proposal: limit the hold to 250 € where the receipt is to serve as an invoice. |
+| UStDV § 33 – invoice of up to 250 € | The issuer's full name and address, the date, the quantity and kind of the service, and the gross amount with the tax rate. | ✓ With `webPayments.issuer` configured: issuer, date, lines with quantities, total and VAT by rate. Without it, the receipt says it is not an invoice. Above 250 € gross a full invoice is needed (§ 14 UStG), which an anonymous page cannot write: with `issuer` set, `holdAmount` may be at most 250 € ✓ (phase 4). |
 | Calibration law (MessEG/MessEV, not read here) | Billing on calibrated meter values that the customer can check. | The total energy is the difference between the station's readings. The split between tariff periods is **interpolated** between readings, which is a calculation, not a measurement. Whether that is admissible for time-of-day tariffs needs checking, together with the transparency record of phase 4. |
 | LSV § 4 | Not loaded (gesetze-im-internet.de answered 404). | **Not checked.** |
 
 Follow-up from this check, for phase 4 or earlier:
 
-1. Show time prices per minute (AFIR Art. 5(4)).
-2. A warning (or a refusal) for an ad hoc tariff without an ENERGY price.
-3. Cap `holdAmount` at 250 € where `issuer` is set, or explain why not.
+1. ~~Show time prices per minute (AFIR Art. 5(4)).~~ Done in phase 4.
+2. ~~A warning (or a refusal) for an ad hoc tariff without an ENERGY
+   price.~~ Done in phase 4: a warning in the log, and the page sells
+   nothing ("noPrice").
+3. ~~Cap `holdAmount` at 250 € where `issuer` is set, or explain why
+   not.~~ Done in phase 4: a configuration with more is refused.
 4. Check the calibration-law question about interpolated tariff periods.
 5. Read LSV § 4 in force and the full AFIR Art. 5 text.
