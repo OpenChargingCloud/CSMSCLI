@@ -421,6 +421,60 @@ namespace cloud.charging.open.Interop
 
         }
 
+        /// <summary>
+        /// The CSMS reads the keys of a real local controller's station port
+        /// and rolls it over as the Key Pins Specification 0.2 has it (10.3):
+        /// the next key's start written to a moment that has come, from which
+        /// the controller presents it by itself, and the old key's end after
+        /// it - ActiveKeyPin, read-only there, never written.
+        /// </summary>
+        [Test]
+        public async Task TheCSMSRollsARealLocalControllerOver_ByAStartAndAnEnd()
+        {
+
+            var (controller, url, inbound) = await AControllerThatIsDialled("lc002");
+
+            // The key it presents now, valid from when it was made, and one
+            // whose start lies two days ahead.
+            Assert.That(controller.Certificates.TryCreateServerKey("ocpp", null, null,                                null, out var old,  out var error), Is.True, error);
+            Assert.That(controller.Certificates.TryCreateServerKey("ocpp", null, DateTimeOffset.UtcNow.AddDays(2),    null, out var next, out error),     Is.True, error);
+
+            var id = TheCSMSDials("lc002", url, "LocalController");
+
+            await Until(() => csms!.ConnectionStates.TryGetValue(id, out var state) && state.Status == Status.Connected && csms.InOverlayNetwork("lc002"),
+                        "The CSMS being connected to the controller in the overlay network");
+
+            Assert.That(csms!.PinSetSigner.TryCreate("interop", out _, out error), Is.True, error);
+
+            var keys = await csms.ReadLocalControllerKeysAsync("lc002");
+
+            Assert.Multiple(() => {
+                Assert.That(keys.Problem,                         Is.Null, Log);
+                Assert.That(keys.Current,                         Is.EqualTo(old.KeyPin));
+                Assert.That(keys.Next,                            Is.EqualTo(next.KeyPin));
+                Assert.That(keys.Pins,                            Is.EqualTo(new[] { old.KeyPin, next.KeyPin }));
+                Assert.That(keys.KeyOf(next.KeyPin)?.ValidFrom,   Is.EqualTo(next.ValidFrom).Within(TimeSpan.FromMilliseconds(1)), "the start, to the millisecond as the controller says it");
+            });
+
+            var run = await csms.RolloverAsync("lc002", TimeSpan.Zero);
+
+            TestContext.Out.WriteLine(String.Join(Environment.NewLine, run.Said));
+
+            var keysNow = controller.Certificates.ServerKeys("ocpp");
+
+            Assert.Multiple(() => {
+                Assert.That(run.Done,                                                           Is.True, String.Join(Environment.NewLine, run.Said) + Log);
+                Assert.That(StationPortCertificates.CurrentPin(controller),                     Is.EqualTo(next.KeyPin), "the controller does not present the next key");
+                Assert.That(keysNow.Single(key => key.KeyPin == old.KeyPin).HasEndedAt(DateTimeOffset.UtcNow),
+                                                                                                Is.True, "the old key has not ended");
+                Assert.That(csms.KeyPins.Get("lc002")?.CurrentKeyPin,                           Is.EqualTo(next.KeyPin.ToHex()));
+                Assert.That(csms.KeyPins.Get("lc002")?.Pins,                                    Is.EqualTo(new[] { next.KeyPin.ToHex() }));
+                Assert.That(otherSaid,                                                          Has.Some.Contains($"KeyValidFrom[{next.KeyPin.ToHex()}]' over OCPP"), Log);
+                Assert.That(otherSaid,                                                          Has.Some.Contains($"KeyValidUntil[{old.KeyPin.ToHex()}]' over OCPP"), Log);
+            });
+
+        }
+
         #endregion
 
     }
