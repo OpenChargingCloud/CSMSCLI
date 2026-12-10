@@ -389,6 +389,54 @@ namespace cloud.charging.open.Interop
         #endregion
 
 
+        #region TheDisplayShowsThePriceOfThePaymentPage()
+
+        /// <summary>
+        /// Over OCPP 2.1 the CSMS gives the station the ad hoc tariff of its
+        /// payment page with SetDefaultTariff, net with its VAT, and the
+        /// station's display shows the price the phone shows: 49 cents a kWh
+        /// with 19 % VAT in it. A change of the OCPI tariff is on the display
+        /// too.
+        /// </summary>
+        [Test]
+        public async Task TheDisplayShowsThePriceOfThePaymentPage()
+        {
+
+            await AStationThatDials("OCPP2.1");
+
+            await Until(() => OnTheDisplay["tariff"]?["energy"]?["gross"]?.Value<Decimal>() == 0.49m,
+                        "The display showing the price of the payment page");
+
+            var tariff = (JObject) OnTheDisplay["tariff"]!;
+
+            Assert.Multiple(() => {
+                Assert.That(tariff.Value<String>("id"),                  Does.StartWith($"{TariffId}@"));
+                Assert.That(tariff.Value<String>("currency"),            Is.EqualTo("EUR"));
+                Assert.That(tariff["energy"]!["vat"]!.Values<Decimal>(), Is.EqualTo(new[] { 19m }));
+            });
+
+            var changed = await csms!.OCPIVersions.OfType<OCPIv2_3_0>().Single().CommonAPI.AddOrUpdateTariff(
+                                    new V.Tariff(
+                                        csms.PartyId.CountryCode,
+                                        csms.PartyId.PartyId,
+                                        Tariff_Id.Parse(TariffId),
+                                        Currency.EUR,
+                                        [ new V.TariffElement(new V.PriceComponent(TariffDimension.ENERGY, 0.59m, 19m)) ],
+                                        V.TaxIncluded.Yes,
+                                        TariffType.AD_HOC_PAYMENT,
+                                        LastUpdated: DateTimeOffset.UtcNow.AddMinutes(1)
+                                    )
+                                );
+
+            Assert.That(changed.IsSuccess, Is.True, changed.ErrorResponse);
+
+            await Until(() => OnTheDisplay["tariff"]?["energy"]?["gross"]?.Value<Decimal>() == 0.59m,
+                        "The display showing the changed price");
+
+        }
+
+        #endregion
+
         #region FromTheQRCodeToTheReceipt(Version)
 
         /// <summary>

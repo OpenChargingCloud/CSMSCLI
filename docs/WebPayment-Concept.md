@@ -343,8 +343,17 @@ Done so far:
   page is given its ad hoc tariff, net with the VAT as a tax rate, once
   it reports its status after a registration and again when the tariff
   of OCPI changes; the tariff id is `{id}@{last_updated}`. A refusal is
-  only logged: the page shows the price all the same. The station side
-  (the price on the kiosk display) is still open.
+  only logged: the page shows the price all the same.
+- *SetDefaultTariff (station).* The station keeps the tariff of each
+  EVSE (EVSE 0: of all of them) and refuses one for an EVSE it does not
+  have, or another tariff under an id it keeps (`DuplicateTariffId`).
+  The kiosk display shows the price gross - the net price times one and
+  its tax rates -, per kWh first, then per minute of charging, per
+  minute standing after it and once a charge, with the VAT in it. Of
+  the prices of a dimension it shows the first whose conditions hold
+  now, in the station's local time, for a charge that starts now; a
+  price that may change during the charge is marked. The station counts
+  no costs: the CSMS does.
 - *What the meter signed, on the receipt.* The CSMS keeps the OCMF
   document the station sends with the end of the transaction - in the
   `signedMeterValue` of the `Ended` TransactionEvent (OCPP 2.1, with
