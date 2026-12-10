@@ -352,8 +352,13 @@ Done so far:
   minute standing after it and once a charge, with the VAT in it. Of
   the prices of a dimension it shows the first whose conditions hold
   now, in the station's local time, for a charge that starts now; a
-  price that may change during the charge is marked. The station counts
-  no costs: the CSMS does.
+  price that may change during the charge is marked, and the least and
+  the most a charge costs (`MinCost`, `MaxCost`) are said beneath. A
+  `ClearTariffs` takes the tariffs it names away - all of them where it
+  names none, those of one EVSE where it names that EVSE - and the
+  display no longer shows their price; `GetTariffs` says which tariffs
+  the station keeps, and at which EVSEs each is in force. The station
+  counts no costs: the CSMS does.
 - *What the meter signed, on the receipt.* The CSMS keeps the OCMF
   document the station sends with the end of the transaction - in the
   `signedMeterValue` of the `Ended` TransactionEvent (OCPP 2.1, with
