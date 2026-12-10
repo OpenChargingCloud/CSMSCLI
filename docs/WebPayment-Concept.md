@@ -300,9 +300,11 @@ Done:
   duration, each reading); each piece is priced by the first element that
   holds, ENERGY for what flowed, TIME while charging, PARKING_TIME while the
   car stood (`chargingState`), FLAT once at the start. Step sizes round the
-  whole of a dimension up. Power restrictions use the mean power of a piece;
-  elements for a current or a reservation are never applied. Money is
-  rounded to the cent line by line; min/max price are a line of their own.
+  whole of a dimension up. Power restrictions use the mean power between
+  two readings; elements for a current or a reservation are never applied.
+  Money is rounded to the cent line by line; min/max price are a line of
+  their own. (No interpolation since phase 4: see *Signed readings at a
+  change of the price* there.)
 - *Limit.* Once the settlement reaches the amount held, the CSMS sends
   `RequestStopTransaction` once; at most the amount held is taken.
 - *Capture* after `Ended`, or a release where nothing is owed. A provider
@@ -359,6 +361,21 @@ Done so far:
   display no longer shows their price; `GetTariffs` says which tariffs
   the station keeps, and at which EVSEs each is in force. The station
   counts no costs: the CSMS does.
+- *Signed readings at a change of the price.* Energy is never
+  interpolated between two readings: what flowed is known at the readings
+  the meter signed (the OCMF document of the charge, where it verified),
+  and at the start and the end; readings that were not signed say whether
+  the car charged, not how much. Where the price stays the same between
+  two such readings, or changes only with the energy so far (the first
+  10 kWh), the energy is billed as it is. Where it changes with the clock
+  or the duration, the meter must have signed a reading at the change
+  (OCMF `TX` "T", within 2 s of it). Where it did not, the energy in
+  between is billed at the lowest price that held in it, the settlement
+  lists it under `billingErrors`, the CSMS logs a billing error, and the
+  receipt says that the lower price was billed. Time is measured by the
+  clock and needs no reading. The meter reading "T" at the change itself
+  is still open: the session model of the Modbus/TLS meter has only start
+  and stop.
 - *What the meter signed, on the receipt.* The CSMS keeps the OCMF
   document the station sends with the end of the transaction - in the
   `signedMeterValue` of the `Ended` TransactionEvent (OCPP 2.1, with
@@ -404,7 +421,7 @@ checked**.
 | PAngV § 14(2) | The price per kWh (Arbeitspreis) is shown at the charging point. Where a web-based system is used, the system shows it, at the latest before charging starts. | ✓ The view shows it before "pay". A tariff without an ENERGY price, which has no Arbeitspreis, is not sold ✓ (phase 4). |
 | PAngV § 14(3), (4) | Any other price is shown in full next to the Arbeitspreis. The unit is 1 kWh. | ✓ All prices are on one card. The unit is kWh. |
 | UStDV § 33 – invoice of up to 250 € | The issuer's full name and address, the date, the quantity and kind of the service, and the gross amount with the tax rate. | ✓ With `webPayments.issuer` configured: issuer, date, lines with quantities, total and VAT by rate. Without it, the receipt says it is not an invoice. Above 250 € gross a full invoice is needed (§ 14 UStG), which an anonymous page cannot write: with `issuer` set, `holdAmount` may be at most 250 € ✓ (phase 4). |
-| Calibration law (MessEG/MessEV, not read here) | Billing on calibrated meter values that the customer can check. | The total energy is the difference between the station's readings. The split between tariff periods is **interpolated** between readings, which is a calculation, not a measurement. Whether that is admissible for time-of-day tariffs needs checking, together with the transparency record of phase 4. |
+| Calibration law (MessEG/MessEV, not read here) | Billing on calibrated meter values that the customer can check. | The total energy is the difference between the readings the meter signed. Energy is never interpolated between readings (decided on 10 December 2026): where the price changes during a charge, the meter must sign a reading at the change; where it did not, the energy in between is billed at the lower price and the settlement says so as a billing error (phase 4). |
 | LSV § 4 | Not loaded (gesetze-im-internet.de answered 404). | **Not checked.** |
 
 Follow-up from this check, for phase 4 or earlier:
@@ -415,5 +432,7 @@ Follow-up from this check, for phase 4 or earlier:
    nothing ("noPrice").
 3. ~~Cap `holdAmount` at 250 € where `issuer` is set, or explain why
    not.~~ Done in phase 4: a configuration with more is refused.
-4. Check the calibration-law question about interpolated tariff periods.
+4. ~~Check the calibration-law question about interpolated tariff
+   periods.~~ Decided in phase 4: no interpolation; a signed reading at
+   every change of the price, or the lower price and a billing error.
 5. Read LSV § 4 in force and the full AFIR Art. 5 text.
