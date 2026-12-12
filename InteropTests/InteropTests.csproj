@@ -37,6 +37,7 @@
   <ItemGroup>
     <Compile Include="..\libs\CSMS\CSMSTests\TestCSMSs.cs" Link="TestCSMSs.cs" />
     <Compile Include="..\libs\ChargingStation\ChargingStationTests\TestStations.cs" Link="TestStations.cs" />
+    <Compile Include="..\libs\ChargingStation\ChargingStationTests\TestTickets.cs" Link="TestTickets.cs" />
     <Compile Include="..\libs\ChargingStation\ChargingStationTests\SlowTests.cs" Link="SlowTests.cs" />
     <Compile Include="..\libs\ChargingStation\ChargingStationTests\Connections.GlobalUsings.cs" Link="Connections.GlobalUsings.cs" />
     <Compile Include="..\libs\LocalController\LocalControllerTests\TestControllers.cs" Link="TestControllers.cs" />
