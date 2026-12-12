@@ -47,10 +47,11 @@ namespace cloud.charging.open.Interop
     /// the charge on the station over OCPP 2.1, the station charging as a
     /// session of its own, the phone stopping it, the receipt. And what does
     /// not go through: a payment declined, one nobody answers, a station that
-    /// is gone, and a CSMS that restarts in the middle of a charge.
+    /// is gone, and a CSMS that restarts in the middle of a charge. Another
+    /// tariff while it charges: InteropWebPaymentTests.TariffChange.cs.
     /// </summary>
     [TestFixture, NonParallelizable]
-    public class InteropWebPaymentTests
+    public partial class InteropWebPaymentTests
     {
 
         #region Data
