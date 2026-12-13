@@ -293,9 +293,129 @@ namespace cloud.charging.open.Interop
                     Assert.That(receipt.Value<Decimal>("energyKWh"),                     Is.EqualTo(12.5m),  why);
                     Assert.That(receipt.Value<Decimal>("cost"),                          Is.EqualTo(5.13m),  why);
 
+                    // The meter signed the tariff of each period, gross in
+                    // cents, the bar between them (OCMF "TT").
+                    Assert.That(station!.SignedSessions.All.FirstOrDefault(signed => signed.EVSE == 1)?.Document,
+                                Does.Contain("\"TT\":\"001;EUR;0;49;0;0|001;EUR;0;39;0;0\""), why);
+
                 });
 
                 await Until(() => Provider().Get(payment)?.State == "captured", "The CSMS taking what the receipt says");
+
+                TestContext.Out.WriteLine(why);
+
+            }
+            finally
+            {
+                TestStations.ForgetIssuingCAs(AuthoritiesOf(pki));
+                TestStations.Remove(pki);
+            }
+
+        }
+
+        #endregion
+
+        #region AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingUnchecked()
+
+        /// <summary>
+        /// The same over OCPP 1.6, with the ChangeTransactionTariff of its own
+        /// here: the station takes the tariff, its meter signs a reading at
+        /// once, the admin's page shows it. OCPP 1.6 gives the station no
+        /// tariff at the start - it has no SetDefaultTariff -, so the session
+        /// began without a tariff text, and the reading has none either. And
+        /// OCPP 1.6 has no place for the public key of the meter, so the CSMS
+        /// cannot check the reading at the change: the energy is billed at the
+        /// lower price, and that is a billing error.
+        /// </summary>
+        [Test]
+        public async Task AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingUnchecked()
+        {
+
+            var pki = TestStations.TemporaryDirectory("interop-meter-pki");
+
+            try
+            {
+
+                await new ModbusPKI().BuildPKI(pki, "EnergyMeter01");
+
+                var signer = new SigningMeter { Counter = 0m };
+
+                await using var meter = await MeterOnTheBench.Serving(pki, signer);
+
+                await AStationThatDials("OCPP1.6");
+                await TheMeterOfEVSE1Signs(pki, meter);
+
+                var night = await csms!.OCPIVersions.OfType<OCPIv2_3_0>().Single().CommonAPI.AddTariff(
+                                      new V.Tariff(
+                                          csms.PartyId.CountryCode,
+                                          csms.PartyId.PartyId,
+                                          Tariff_Id.Parse("NIGHT"),
+                                          Currency.EUR,
+                                          [ new V.TariffElement(new V.PriceComponent(TariffDimension.ENERGY, 0.39m, 19m)) ],
+                                          V.TaxIncluded.Yes,
+                                          TariffType.AD_HOC_PAYMENT
+                                      )
+                                  );
+
+                Assert.That(night.IsSuccess, Is.True, night.ErrorResponse);
+
+                using var phone = Phone();
+
+                var session         = await ScannedAndChecked(phone);
+                var (key, payment)  = await Paid(phone, session);
+
+                Assert.That((await Post(phone, $"api/psp/fake/{payment}", new JObject(new JProperty("decision", "accept")))).Value<Boolean>("ok"), Is.True);
+
+                await StateOf(phone, session, "charging");
+
+                await Until(() => station!.SignedSessions.All.FirstOrDefault(signed => signed.EVSE == 1)?.State == SignedSessionState.Running,
+                            "The meter signing the session");
+
+                using var admin = await AdminSignedIn();
+
+                JObject? charge = null;
+
+                await Until(() => (charge = ChargeAtEVSE1(admin))?.Value<Boolean>("canChange") == true,
+                            $"The admin's page offering another tariff for the charge ({charge?.ToString(Formatting.None)})");
+
+                Assert.That(charge!.Value<String>("ocppVersion"), Is.EqualTo("1.6"));
+
+                var asked  = await admin.PostAsync($"api/v1/transactions/{StationName}/{charge.Value<String>("transactionId")}/tariff",
+                                                   new StringContent(new JObject(new JProperty("tariffId", "NIGHT")).ToString(), Encoding.UTF8, "application/json"));
+                var answer = Parse(await asked.Content.ReadAsStringAsync());
+
+                Assert.That(answer.Value<Boolean>("taken"), Is.True, $"{(Int32) asked.StatusCode} {answer.ToString(Formatting.None)}{Log}");
+
+                // The station has its meter read at once - after it said yes.
+                await Until(() => signer.Changes.Count == 1, "The meter signing a reading at the change");
+
+                charge = ChargeAtEVSE1(admin);
+
+                Assert.Multiple(() => {
+                    Assert.That(charge!.Value<String>("tariffId"),                       Is.EqualTo("NIGHT"));
+                    Assert.That(charge["changes"]?.LastOrDefault()?["accepted"],         Is.Not.Null);
+                    Assert.That(signer.TariffChangeCommands.Single().At,                 Is.Null, "the meter was not told to read at once");
+                    Assert.That(signer.TariffChangeCommands.Single().TariffText,         Is.Null, "a text for a session begun without one");
+                });
+
+                Assert.That((await Post(phone, $"api/sessions/{session}/stop", new JObject(new JProperty("key", key)))).Value<Boolean>("ok"), Is.True);
+
+                await StateOf(phone, session, "ended", Seconds: 60);
+
+                var receipt     = (JObject) (await Get(phone, $"api/sessions/{session}/receipt"))["receipt"]!;
+                var settlement  = receipt["settlement"] as JObject;
+                var why         = $"{receipt.ToString(Formatting.None)}{Log}";
+
+                Assert.Multiple(() => {
+
+                    Assert.That(settlement?["tariffs"]?.Count(),                         Is.EqualTo(2), why);
+                    Assert.That(settlement?["billingErrors"]?.Count(),                   Is.EqualTo(1), why);
+                    Assert.That(receipt.Value<Decimal>("energyKWh"),                     Is.EqualTo(12.5m), why);
+
+                    Assert.That(station!.SignedSessions.All.FirstOrDefault(signed => signed.EVSE == 1)?.Document,
+                                Does.Contain("\"TX\":\"T\""), why);
+
+                });
 
                 TestContext.Out.WriteLine(why);
 

@@ -7,10 +7,16 @@ Drafted on 10 December 2026, with the review of the meter's session.
 the station (`ChargingStation.TariffChanges.cs`) and its test meter, the
 station's `ChangeTransactionTariff`, and the CSMS's: it sends it for a
 charge on the payment page, by hand or by itself where the tariff became
-cheaper, and settles each tariff from the reading at its change. Not
-yet: the `TT` period text (the station's readings are cuts alone), OCPP
-1.6 tariffs, and a test across a change through station, meter and CSMS
-together.
+cheaper, and settles each tariff from the reading at its change. The
+test across a change through station, meter and CSMS followed on 12
+December.
+
+**Built** (13 December 2026): the `TT` period text, gross in cents in
+the Bonn profiles (`001` energy, `002` energy and idle, `003` time), one
+period for each tariff, oldest first; a `ChangeTransactionTariff` of its
+own in OCPP 1.6 (WWCP_OCPP), answered by the station and sent by the
+CSMS; tariff changes of charges started with a charging ticket, each
+tariff a charging period of its OCPI CDR.
 
 ## Why
 
@@ -135,11 +141,20 @@ payment page while it runs, with `ChangeTransactionTariff`.
 
 ## OCPP 1.6
 
-A 1.6 station gets no OCPP tariff, so it does not know when the price
-changes. Proposed earlier, not decided: the CSMS sends the tariff, or only
-the moments of its changes, by a `DataTransfer` of the vendor
-`cloud.charging.open`. Until then a 1.6 charge across a change is billed at
-the lower price.
+OCPP 1.6 has `ChangeTransactionTariff` here as a message of its own, not
+a `DataTransfer`: the tariff of OCPP 2.1, the transaction by its id of
+OCPP 1.6, the status info as OCPP 1.6 has it. The station takes it as
+over OCPP 2.1 and has its meter read at once. Two things stay as OCPP
+1.6 is:
+
+- It gets no tariff at the start (there is no `SetDefaultTariff`), so it
+  does not know when the price of the tariff it began with changes, and
+  the session begins without a `TT` text - and so its readings at a
+  change have none either.
+- It sends no public key of the meter, so the CSMS cannot check the `T`
+  reading: a charge across a change is billed at the lower price, with a
+  billing error. With no `TransactionEvent` `TariffChanged`, the change
+  holds from when the station said yes.
 
 ## Order
 
