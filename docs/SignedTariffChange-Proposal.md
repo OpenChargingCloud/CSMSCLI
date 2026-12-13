@@ -18,6 +18,10 @@ own in OCPP 1.6 (WWCP_OCPP), answered by the station and sent by the
 CSMS; tariff changes of charges started with a charging ticket, each
 tariff a charging period of its OCPI CDR.
 
+**Built** (13 December 2026, later): over OCPP 1.6 the meter's public key
+and the default tariff, so a charge across a change is checked and
+signed with its texts as over OCPP 2.1 - see [OCPP 1.6](#ocpp-16).
+
 ## Why
 
 Since CSMS f18968d the CSMS never interpolates energy between two readings
@@ -144,17 +148,24 @@ payment page while it runs, with `ChangeTransactionTariff`.
 OCPP 1.6 has `ChangeTransactionTariff` here as a message of its own, not
 a `DataTransfer`: the tariff of OCPP 2.1, the transaction by its id of
 OCPP 1.6, the status info as OCPP 1.6 has it. The station takes it as
-over OCPP 2.1 and has its meter read at once. Two things stay as OCPP
-1.6 is:
+over OCPP 2.1 and has its meter read at once. With no `TransactionEvent`
+`TariffChanged`, the change holds from when the station said yes.
 
-- It gets no tariff at the start (there is no `SetDefaultTariff`), so it
-  does not know when the price of the tariff it began with changes, and
-  the session begins without a `TT` text - and so its readings at a
-  change have none either.
-- It sends no public key of the meter, so the CSMS cannot check the `T`
-  reading: a charge across a change is billed at the lower price, with a
-  billing error. With no `TransactionEvent` `TariffChanged`, the change
-  holds from when the station said yes.
+- **The tariff at the start.** OCPP 1.6 has no `SetDefaultTariff`; it
+  has that of OCPP 2.1 here as a message of its own, the EVSE by its
+  connector id (0 for all), the status info as OCPP 1.6 has it. The CSMS
+  gives it as over OCPP 2.1, so the session begins with its `TT` text,
+  and the station knows when the price of that tariff changes.
+- **The meter's key.** As the OCA paper "Signed Meter Values in OCPP"
+  (v1.0, 2025-02-10) has it for OCPP 1.6: the value of the format
+  `SignedData` is the `SignedMeterValueType` of OCPP 2.x as JSON - the
+  document in base64, the key as `oca:base16:asn1:<hex>` in base64 -,
+  sent unless the configuration key `PublicKeyWithSignedMeterValue` is
+  `Never`; the read-only `MeterPublicKey1`, `2`, ... say the key of each
+  EVSE's meter. The CSMS checks the `T` reading with that key. A
+  station that sends a plain document without its key is billed at the
+  lower price, with a billing error, as before; the CSMS does not yet
+  ask such a station for `MeterPublicKey<n>`.
 
 ## Order
 

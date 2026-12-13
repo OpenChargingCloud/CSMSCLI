@@ -315,20 +315,21 @@ namespace cloud.charging.open.Interop
 
         #endregion
 
-        #region AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingUnchecked()
+        #region AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingChecked()
 
         /// <summary>
         /// The same over OCPP 1.6, with the ChangeTransactionTariff of its own
         /// here: the station takes the tariff, its meter signs a reading at
-        /// once, the admin's page shows it. OCPP 1.6 gives the station no
-        /// tariff at the start - it has no SetDefaultTariff -, so the session
-        /// began without a tariff text, and the reading has none either. And
-        /// OCPP 1.6 has no place for the public key of the meter, so the CSMS
-        /// cannot check the reading at the change: the energy is billed at the
-        /// lower price, and that is a billing error.
+        /// once, the admin's page shows it. The station was given its tariff at
+        /// the start with the SetDefaultTariff of its own here, so the session
+        /// began with a tariff text, and the reading at the change has one too.
+        /// The signed value carries the public key of the meter as the OCA
+        /// paper "Signed Meter Values in OCPP" has it, so the CSMS checks the
+        /// reading at the change: each tariff prices its own energy, and there
+        /// is no billing error.
         /// </summary>
         [Test]
-        public async Task AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingUnchecked()
+        public async Task AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingChecked()
         {
 
             var pki = TestStations.TemporaryDirectory("interop-meter-pki");
@@ -395,7 +396,7 @@ namespace cloud.charging.open.Interop
                     Assert.That(charge!.Value<String>("tariffId"),                       Is.EqualTo("NIGHT"));
                     Assert.That(charge["changes"]?.LastOrDefault()?["accepted"],         Is.Not.Null);
                     Assert.That(signer.TariffChangeCommands.Single().At,                 Is.Null, "the meter was not told to read at once");
-                    Assert.That(signer.TariffChangeCommands.Single().TariffText,         Is.Null, "a text for a session begun without one");
+                    Assert.That(signer.TariffChangeCommands.Single().TariffText,         Is.EqualTo("001;EUR;0;39;0;0"));
                 });
 
                 Assert.That((await Post(phone, $"api/sessions/{session}/stop", new JObject(new JProperty("key", key)))).Value<Boolean>("ok"), Is.True);
@@ -406,14 +407,20 @@ namespace cloud.charging.open.Interop
                 var settlement  = receipt["settlement"] as JObject;
                 var why         = $"{receipt.ToString(Formatting.None)}{Log}";
 
+                var energy      = (settlement?["lines"] as JArray ?? []).Where(line => line.Value<String>("dimension") == "ENERGY").ToArray();
+
                 Assert.Multiple(() => {
 
+                    Assert.That(receipt["transparency"]?.Value<String>("verification"),  Is.EqualTo("ValidSignature"), why);
                     Assert.That(settlement?["tariffs"]?.Count(),                         Is.EqualTo(2), why);
-                    Assert.That(settlement?["billingErrors"]?.Count(),                   Is.EqualTo(1), why);
+                    Assert.That(settlement?["billingErrors"] as JArray,                  Is.Empty, why);
+                    Assert.That(energy,                                                  Has.Length.EqualTo(2), why);
+                    Assert.That(energy.Sum(line => line.Value<Decimal>("quantity")),     Is.EqualTo(12.5m), why);
+                    Assert.That(energy.ElementAtOrDefault(1)?.Value<Decimal>("unitPrice"), Is.EqualTo(0.39m), why);
                     Assert.That(receipt.Value<Decimal>("energyKWh"),                     Is.EqualTo(12.5m), why);
 
                     Assert.That(station!.SignedSessions.All.FirstOrDefault(signed => signed.EVSE == 1)?.Document,
-                                Does.Contain("\"TX\":\"T\""), why);
+                                Does.Contain("\"TX\":\"T\"").And.Contain("\"TT\":\"001;EUR;0;49;0;0|001;EUR;0;39;0;0\""), why);
 
                 });
 
