@@ -22,6 +22,13 @@ tariff a charging period of its OCPI CDR.
 and the default tariff, so a charge across a change is checked and
 signed with its texts as over OCPP 2.1 - see [OCPP 1.6](#ocpp-16).
 
+**Built** (14 December 2026): a document that came without the meter's
+key is not billed short any more - the CSMS asks the station for the key
+before it settles: `MeterPublicKey<n>` over OCPP 1.6, `FiscalMetering`'s
+`PublicKey` at the EVSE over OCPP 2.1. The station has the setting
+`PublicKeyWithSignedMeterValue` over OCPP 2.1 too (`OCPPCommCtrlr`), and
+on its Meters page.
+
 ## Why
 
 Since CSMS f18968d the CSMS never interpolates energy between two readings
@@ -162,10 +169,13 @@ over OCPP 2.1 and has its meter read at once. With no `TransactionEvent`
   document in base64, the key as `oca:base16:asn1:<hex>` in base64 -,
   sent unless the configuration key `PublicKeyWithSignedMeterValue` is
   `Never`; the read-only `MeterPublicKey1`, `2`, ... say the key of each
-  EVSE's meter. The CSMS checks the `T` reading with that key. A
-  station that sends a plain document without its key is billed at the
-  lower price, with a billing error, as before; the CSMS does not yet
-  ask such a station for `MeterPublicKey<n>`.
+  EVSE's meter. The CSMS checks the `T` reading with that key. For a
+  document that came without it - `Never`, or a plain document - the
+  CSMS asks for `MeterPublicKey<n>` before it settles the charge; only
+  a station that does not answer within 30 seconds, or has no key, is
+  billed at the lower price, with a billing error. Over OCPP 2.1 the
+  same is `OCPPCommCtrlr`'s `PublicKeyWithSignedMeterValue` and
+  `FiscalMetering`'s `PublicKey` at the EVSE, after the same paper.
 
 ## Order
 

@@ -324,12 +324,15 @@ namespace cloud.charging.open.Interop
         /// the start with the SetDefaultTariff of its own here, so the session
         /// began with a tariff text, and the reading at the change has one too.
         /// The signed value carries the public key of the meter as the OCA
-        /// paper "Signed Meter Values in OCPP" has it, so the CSMS checks the
-        /// reading at the change: each tariff prices its own energy, and there
-        /// is no billing error.
+        /// paper "Signed Meter Values in OCPP" has it - or, with
+        /// PublicKeyWithSignedMeterValue Never, the CSMS asks the station for
+        /// MeterPublicKey1 before it settles -, so the CSMS checks the reading
+        /// at the change: each tariff prices its own energy, and there is no
+        /// billing error.
         /// </summary>
-        [Test]
-        public async Task AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingChecked()
+        [TestCase("OncePerTransaction")]
+        [TestCase("Never")]
+        public async Task AnotherTariffOverOCPP16_IsTheMessageOfItsOwn_TheReadingChecked(String PublicKeyWith)
         {
 
             var pki = TestStations.TemporaryDirectory("interop-meter-pki");
@@ -345,6 +348,8 @@ namespace cloud.charging.open.Interop
 
                 await AStationThatDials("OCPP1.6");
                 await TheMeterOfEVSE1Signs(pki, meter);
+
+                Assert.That(station!.TryUpdateMeterValues(new JObject(new JProperty("publicKey", PublicKeyWith)), out var notUpdated, out _), Is.True, notUpdated);
 
                 var night = await csms!.OCPIVersions.OfType<OCPIv2_3_0>().Single().CommonAPI.AddTariff(
                                       new V.Tariff(
@@ -412,6 +417,7 @@ namespace cloud.charging.open.Interop
                 Assert.Multiple(() => {
 
                     Assert.That(receipt["transparency"]?.Value<String>("verification"),  Is.EqualTo("ValidSignature"), why);
+                    Assert.That(receipt["transparency"]?.Value<String>("publicKey"),     Is.EqualTo(SigningMeter.PublicKey).IgnoreCase, why);
                     Assert.That(settlement?["tariffs"]?.Count(),                         Is.EqualTo(2), why);
                     Assert.That(settlement?["billingErrors"] as JArray,                  Is.Empty, why);
                     Assert.That(energy,                                                  Has.Length.EqualTo(2), why);
