@@ -213,19 +213,8 @@ namespace cloud.charging.open.Interop
                $"{Environment.NewLine}The station said: {String.Join(" | ", stationSaid.TakeLast(25))}" +
                $"{Environment.NewLine}The CSMS holds: {csms?.TicketIssuersJSON()}";
 
-        private async Task Until(Func<Boolean> Condition, String What)
-        {
-
-            var until = DateTimeOffset.UtcNow + TalkingToTheCSMSTests.Patience;
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > until)
-                    Assert.Fail($"{What} did not happen within {TalkingToTheCSMSTests.Patience.TotalSeconds:0} s.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
+        private Task Until(Func<Boolean> Condition, String What)
+            => InteropHelpers.Until(Condition, What, () => Log, (Int32) TalkingToTheCSMSTests.Patience.TotalSeconds);
 
         #endregion
 

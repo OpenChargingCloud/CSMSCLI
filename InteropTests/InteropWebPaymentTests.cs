@@ -349,14 +349,15 @@ namespace cloud.charging.open.Interop
 
             JObject? view = null;
 
-            await Until(() => {
-                            view = Get(Phone, $"api/sessions/{Session}").GetAwaiter().GetResult();
-                            return view.Value<String>("state") == State;
-                        },
-                        $"The session standing '{State}' (it stood '{view?.Value<String>("state")}', failure '{view?.Value<String>("failure")}')",
-                        Seconds,
-                        // As often as a page asks, not as often as a loop can.
-                        Every: TimeSpan.FromSeconds(1));
+            await InteropHelpers.UntilAsync(async () => {
+                                                view = await Get(Phone, $"api/sessions/{Session}");
+                                                return view.Value<String>("state") == State;
+                                            },
+                                            () => $"The session standing '{State}' (it stood '{view?.Value<String>("state")}', failure '{view?.Value<String>("failure")}')",
+                                            () => Log,
+                                            Seconds,
+                                            // As often as a page asks, not as often as a loop can.
+                                            Every: TimeSpan.FromSeconds(1));
 
             return view!;
 
@@ -373,19 +374,8 @@ namespace cloud.charging.open.Interop
             => $"{Environment.NewLine}--- the CSMS:{Environment.NewLine}{String.Join(Environment.NewLine, csmsSaid.TakeLast(60))}" +
                $"{Environment.NewLine}--- the station:{Environment.NewLine}{String.Join(Environment.NewLine, stationSaid.TakeLast(60))}";
 
-        private async Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30, TimeSpan? Every = null)
-        {
-
-            var giveUp = DateTimeOffset.UtcNow.AddSeconds(Seconds);
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > giveUp)
-                    Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log}");
-                await Task.Delay(Every ?? TimeSpan.FromMilliseconds(100));
-            }
-
-        }
+        private Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30, TimeSpan? Every = null)
+            => InteropHelpers.Until(Condition, What, () => Log, Seconds, Every ?? TimeSpan.FromMilliseconds(100));
 
         #endregion
 
@@ -646,6 +636,105 @@ namespace cloud.charging.open.Interop
 
             Assert.That(OnTheDisplay["session"]?.Type, Is.Not.EqualTo(JTokenType.Object), "the station charges on");
             Assert.That((await Get(again, $"api/sessions/{session}/receipt"))["receipt"]?.Type, Is.EqualTo(JTokenType.Object));
+
+        }
+
+        #endregion
+
+        #region ACheaperTariffAppliesToARunningCharge_ADearerOneDoesNot()
+
+        /// <summary>
+        /// When the OCPI ad hoc tariff becomes cheaper while a charge is
+        /// running over OCPP 2.1, the CSMS sends ChangeTransactionTariff to the
+        /// real station, the station accepts and reports TariffChanged, and the
+        /// phone sees the lower price. A dearer tariff afterwards does not
+        /// change the running charge.
+        /// </summary>
+        [Test]
+        public async Task ACheaperTariffAppliesToARunningCharge_ADearerOneDoesNot()
+        {
+
+            await AStationThatDials("OCPP2.1");
+
+            using var phone = Phone();
+
+            var session         = await ScannedAndChecked(phone);
+            var (key, payment)  = await Paid(phone, session);
+
+            await Post(phone, $"api/psp/fake/{payment}", new JObject(new JProperty("decision", "accept")));
+            await StateOf(phone, session, "charging");
+
+            var ocpi = csms!.OCPIVersions.OfType<OCPIv2_3_0>().Single().CommonAPI;
+
+            // Lower the price from 0.49 to 0.39 EUR/kWh: the CSMS pushes
+            // ChangeTransactionTariff to the station and the running session
+            // takes over the cheaper tariff once the station reports TariffChanged.
+            var cheaper = await ocpi.AddOrUpdateTariff(
+                                    new V.Tariff(
+                                        csms.PartyId.CountryCode,
+                                        csms.PartyId.PartyId,
+                                        Tariff_Id.Parse(TariffId),
+                                        Currency.EUR,
+                                        [ new V.TariffElement(new V.PriceComponent(TariffDimension.ENERGY, 0.39m, 19m)) ],
+                                        V.TaxIncluded.Yes,
+                                        TariffType.AD_HOC_PAYMENT,
+                                        LastUpdated: DateTimeOffset.UtcNow.AddMinutes(1)
+                                    )
+                                );
+
+            Assert.That(cheaper.IsSuccess, Is.True, cheaper.ErrorResponse);
+
+            Decimal? EnergyGross(JObject? View)
+                => (View?["tariff"]?["now"] as JArray)?.
+                       OfType<JObject>().
+                       FirstOrDefault(component => component.Value<String>("dimension") == "ENERGY")?.
+                       Value<Decimal?>("gross");
+
+            JObject? view = null;
+
+            await InteropHelpers.UntilAsync(async () => {
+                                                view = await Get(phone, $"api/sessions/{session}");
+                                                return EnergyGross(view) == 0.39m;
+                                            },
+                                            () => $"The running charge taking the cheaper tariff (saw {EnergyGross(view)})",
+                                            () => Log,
+                                            Seconds: 30,
+                                            Every: TimeSpan.FromMilliseconds(500));
+
+            // Raise the price to 0.59 EUR/kWh: the display updates for the next
+            // charge, while the running charge keeps 0.39 EUR/kWh.
+            var dearer = await ocpi.AddOrUpdateTariff(
+                                   new V.Tariff(
+                                       csms.PartyId.CountryCode,
+                                       csms.PartyId.PartyId,
+                                       Tariff_Id.Parse(TariffId),
+                                       Currency.EUR,
+                                       [ new V.TariffElement(new V.PriceComponent(TariffDimension.ENERGY, 0.59m, 19m)) ],
+                                       V.TaxIncluded.Yes,
+                                       TariffType.AD_HOC_PAYMENT,
+                                       LastUpdated: DateTimeOffset.UtcNow.AddMinutes(2)
+                                   )
+                               );
+
+            Assert.That(dearer.IsSuccess, Is.True, dearer.ErrorResponse);
+
+            await Until(() => OnTheDisplay["tariff"]?["energy"]?["gross"]?.Value<Decimal>() == 0.59m,
+                        "The display showing the dearer default tariff for the next charge");
+
+            Assert.That(EnergyGross(await Get(phone, $"api/sessions/{session}")),
+                        Is.EqualTo(0.39m),
+                        "A dearer tariff changed a charge that was already running.");
+
+            // Stop and verify receipt.
+            var stopping = await Post(phone, $"api/sessions/{session}/stop", new JObject(new JProperty("key", key)));
+            Assert.That(stopping.Value<Boolean>("ok"), Is.True, stopping.ToString());
+
+            await StateOf(phone, session, "ended");
+
+            var receipt = (await Get(phone, $"api/sessions/{session}/receipt"))["receipt"];
+            Assert.That(receipt?.Type, Is.EqualTo(JTokenType.Object));
+
+            TestContext.Out.WriteLine(Log);
 
         }
 

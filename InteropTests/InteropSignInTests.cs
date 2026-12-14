@@ -58,48 +58,17 @@ namespace cloud.charging.open.Interop
         private const String  CSMSName         = "csms-01";
         private const String  ControllerName   = "lc002";
         private const String  TheSharedSecret  = "a-shared-secret-long-enough-for-ocpp";
-        private const String  RootGroup        = "operator";
 
         private String          directory            = "";
         private String          controllerDirectory  = "";
         private TestCA          ca                   = default!;
-        private TestCA          clientCA             = default!;
+        private TestCA          operatorCA           = default!;
         private TheCSMS         csms                 = default!;
         private TheController   controller           = default!;
         private UInt16          port;
 
         private readonly ConcurrentQueue<String>  csmsSaid   = new ();
         private readonly ConcurrentQueue<String>  otherSaid  = new ();
-
-        private static UInt16 APortFreeForBoth()
-        {
-
-            for (var attempt = 0; attempt < 200; attempt++)
-            {
-
-                var port = Random.Shared.Next(20000, 32768);
-
-                try
-                {
-
-                    using var udp4 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,     port));
-                    using var udp6 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.IPv6Loopback, port));
-
-                    var tcp4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
-                    tcp4.Start();
-                    tcp4.Stop();
-
-                    return (UInt16) port;
-
-                }
-                catch (System.Net.Sockets.SocketException)
-                { }
-
-            }
-
-            throw new InvalidOperationException("No port free for TCP and UDP was found.");
-
-        }
 
         [SetUp]
         public async Task StartBoth()
@@ -109,13 +78,8 @@ namespace cloud.charging.open.Interop
             csmsSaid. Clear();
             otherSaid.Clear();
 
-            ca = TestCA.Create($"Site CA {Guid.NewGuid()}", WithIntermediate: true);
-
-            // The authority of the CSMS's client certificates: the site's, or
-            // one the controller has nothing of but its root.
-            clientCA = Environment.GetEnvironmentVariable("INTEROP_OTHERCA") == "1"
-                           ? TestCA.Create($"Operator CA {Guid.NewGuid()}", WithIntermediate: true)
-                           : ca;
+            ca         = TestCA.Create($"Site CA {Guid.NewGuid()}", WithIntermediate: true);
+            operatorCA = TestCA.Create($"Operator CA {Guid.NewGuid()}", WithIntermediate: true);
 
             var noLegalTime = new JObject(new JProperty("groups", new JObject(new JProperty("legal", new JObject(new JProperty("enabled", false))))));
 
@@ -150,7 +114,7 @@ namespace cloud.charging.open.Interop
                              if (controllerDirectory != "")
                                  TestControllers.Remove(controllerDirectory);
 
-                             port                 = APortFreeForBoth();
+                             port                 = InteropHelpers.APortFreeForBoth();
                              controllerDirectory  = TestControllers.TemporaryDirectory("interop-signin-lc");
                              Directory.CreateDirectory(controllerDirectory);
 
@@ -198,6 +162,7 @@ namespace cloud.charging.open.Interop
             controllerDirectory = "";
 
             ca.Dispose();
+            operatorCA.Dispose();
 
         }
 
@@ -205,55 +170,8 @@ namespace cloud.charging.open.Interop
             => $"{Environment.NewLine}--- the CSMS:{Environment.NewLine}{String.Join(Environment.NewLine, csmsSaid.TakeLast(60))}" +
                $"{Environment.NewLine}--- the controller:{Environment.NewLine}{String.Join(Environment.NewLine, otherSaid.TakeLast(60))}";
 
-        private async Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
-        {
-
-            var giveUp = DateTimeOffset.UtcNow.AddSeconds(Seconds);
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > giveUp)
-                    Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
-
-        private Byte[] AnIdentity(String Subject)
-        {
-
-            using var key     = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var request       = new CertificateRequest($"CN={Subject}", key, HashAlgorithmName.SHA256);
-
-            using var issued  = clientCA.Sign(request.CreateSigningRequestPem(),
-                                        DateTimeOffset.UtcNow.AddDays(-1),
-                                        DateTimeOffset.UtcNow.AddYears(1),
-                                        ClientAuthentication: true);
-
-            using var withKey = issued.CopyWithPrivateKey(key);
-
-            var collection    = new X509Certificate2Collection { withKey };
-
-            if (clientCA.Intermediate is not null && Environment.GetEnvironmentVariable("INTEROP_LEAFONLY") != "1")
-                collection.Add(clientCA.Intermediate);
-
-            return collection.Export(X509ContentType.Pkcs12)!;
-
-        }
-
-        private static String KeyPinOf(Byte[] Identity)
-        {
-            var certificates = X509CertificateLoader.LoadPkcs12Collection(Identity, null);
-            try
-            {
-                return KeyPin.FromCertificate(certificates.First(one => one.HasPrivateKey)).ToHex();
-            }
-            finally
-            {
-                foreach (var one in certificates)
-                    one.Dispose();
-            }
-        }
+        private Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
+            => InteropHelpers.Until(Condition, What, () => Log, Seconds);
 
         private String URL
             => $"wss://127.0.0.1:{port}/{CSMSName}";
@@ -261,7 +179,10 @@ namespace cloud.charging.open.Interop
         /// <summary>
         /// What the controller writes down of the CSMS that dials it.
         /// </summary>
-        private String TheControllerExpects(String? KeyPins = null, Boolean ByCA = false, Boolean BoundOneTimePass = false)
+        private String TheControllerExpects(String?  KeyPins                  = null,
+                                            TestCA?  ByCA                     = null,
+                                            Boolean  KeepIntermediate         = false,
+                                            Boolean  BoundOneTimePass         = false)
         {
 
             // What the CSMS signs in with is its WebSocket login's: a one-time
@@ -284,8 +205,11 @@ namespace cloud.charging.open.Interop
                                                                     out _, out var pinError),
                             Is.True, pinError);
 
-            if (ByCA)
-                Assert.That(controller.ClientTrust.TryAdd(clientCA.Certificate.ExportCertificatePem(), "The operator's authority",
+            if (ByCA is not null)
+                Assert.That(controller.ClientTrust.TryAdd((KeepIntermediate && ByCA.Intermediate is not null
+                                                               ? ByCA.Intermediate.ExportCertificatePem() + "\n"
+                                                               : "") + ByCA.Certificate.ExportCertificatePem(),
+                                                          "The operator's authority",
                                                           out _, out _, out var trustError),
                             Is.True, trustError);
 
@@ -368,8 +292,8 @@ namespace cloud.charging.open.Interop
         public async Task WithAClientCertificateKnownByItsKey()
         {
 
-            var identity = AnIdentity("whatever-it-is-called");
-            var inbound  = TheControllerExpects(KeyPins: KeyPinOf(identity));
+            var identity = InteropHelpers.AnIdentity(ca, "whatever-it-is-called");
+            var inbound  = TheControllerExpects(KeyPins: InteropHelpers.KeyPinOf(identity));
             var dialled  = TheCSMSDials(identity);
 
             await BothAreConnected_AndTheControllerAnswers(dialled, inbound);
@@ -378,12 +302,17 @@ namespace cloud.charging.open.Interop
 
         }
 
-        [Test]
-        public async Task WithAClientCertificateOfTheOperatorsCA_IssuedToItsName()
+        [TestCase(false, true,  false, TestName = "WithAClientCertificateOfTheOperatorsCA_SameCAWithChain")]
+        [TestCase(true,  true,  false, TestName = "WithAClientCertificateOfTheOperatorsCA_SeparateCAWithChain")]
+        [TestCase(true,  false, true,  TestName = "WithAClientCertificateOfTheOperatorsCA_LeafOnlyIntermediateOnServer")]
+        public async Task WithAClientCertificateOfTheOperatorsCA_IssuedToItsName(Boolean SeparateOperatorCA,
+                                                                                 Boolean SendIntermediate,
+                                                                                 Boolean ServerKeepsIntermediate)
         {
 
-            var identity = AnIdentity(CSMSName);
-            var inbound  = TheControllerExpects(ByCA: true);
+            var clientCA = SeparateOperatorCA ? operatorCA : ca;
+            var identity = InteropHelpers.AnIdentity(clientCA, CSMSName, IncludeIntermediate: SendIntermediate);
+            var inbound  = TheControllerExpects(ByCA: clientCA, KeepIntermediate: ServerKeepsIntermediate);
             var dialled  = TheCSMSDials(identity);
 
             await BothAreConnected_AndTheControllerAnswers(dialled, inbound);
@@ -396,8 +325,8 @@ namespace cloud.charging.open.Interop
         public async Task WithAClientCertificateIssuedToAnotherName_ItIsTurnedAway()
         {
 
-            var identity = AnIdentity("csms-02");
-            var inbound  = TheControllerExpects(ByCA: true);
+            var identity = InteropHelpers.AnIdentity(ca, "csms-02");
+            var inbound  = TheControllerExpects(ByCA: ca);
             var dialled  = TheCSMSDials(identity);
 
             await Until(() => csms.ConnectionStates.TryGetValue(dialled, out var state) && state.Status != Status.Connected && state.Said.Contains("403"),

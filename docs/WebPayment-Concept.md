@@ -1,8 +1,11 @@
 # The CSMS's web payment page – concept
 
-As of 5 December 2026. Nothing in here is built yet. This document records
-what exists, what is missing, and the order in which it should be built.
-The open decisions are in section 9.
+Drafted on 5 December 2026; **Phases 1–4 are largely built** (see section 10 for
+what is implemented: standalone server on port 2353, TOTP check, sessions,
+FakePSP, settlement without energy interpolation, OCPP 2.1 & 1.6,
+`SetDefaultTariff`, `ChangeTransactionTariff` and OCMF/Chargy receipts). Still
+open: a real PSP adapter (E6), e-mail/PDF receipts (E7), and the remaining legal
+checks in section 12 (LSV § 4 and the full AFIR Art. 5 wording).
 
 ## 1. Where things stand
 

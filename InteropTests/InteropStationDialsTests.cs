@@ -130,19 +130,8 @@ namespace cloud.charging.open.Interop
             => $"{Environment.NewLine}--- the CSMS:{Environment.NewLine}{String.Join(Environment.NewLine, csmsSaid.TakeLast(60))}" +
                $"{Environment.NewLine}--- the station:{Environment.NewLine}{String.Join(Environment.NewLine, stationSaid.TakeLast(60))}";
 
-        private async Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
-        {
-
-            var giveUp = DateTimeOffset.UtcNow.AddSeconds(Seconds);
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > giveUp)
-                    Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
+        private Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
+            => InteropHelpers.Until(Condition, What, () => Log, Seconds);
 
         /// <summary>
         /// The station, with one connection to the CSMS written down, booted.

@@ -281,8 +281,9 @@ known-servers.json
 # Written beside that file by the charging station server, and a property of
 # this installation rather than of the source: its own keys, private keys
 # included; the certificates it trusts charging stations by; and the charging
-# stations allowed to connect, with their password hashes. The last is saved
-# through a ".tmp" file first, which "*.tmp" further up covers.
+# stations allowed to connect, with their password hashes, TOTP secrets and
+# key pins (formerly ocpp-stations.json, now websocket-logins.json). The last
+# is saved through a ".tmp" file first, which "*.tmp" further up covers.
 #
 # Anchored like the accounts. And, as with the logs, this keeps the build
 # stamp honest: it calls a tree dirty when git reports anything at all,
@@ -291,6 +292,21 @@ known-servers.json
 /ocpp-server-keys/
 /ocpp-client-trust/
 /ocpp-stations.json
+/websocket-logins.json
+
+# Outbound connections of this CSMS (and legacy ocpp-connections/): credentials
+# (passwords, TOTP secrets), configured connections, peers, pin-set signers and
+# SSH client keys. Contains secrets and is installation-specific.
+/connections/
+/ocpp-connections/
+
+# OCPP PKI & key-pin state written beside the configuration file.
+# ocpp-pin-set-signing-key.json holds the private signing key for pin-set
+# updates and must never be committed.
+/ocpp-pin-set-signing-key.json
+/ocpp-key-pins.json
+/ocpp-station-certificates.json
+/ocpp-station-roots.json
 
 # The certificate store of the node below the CSMS, beside the same file and
 # for the same reasons: whatever is imported into it arrives with its private
@@ -302,6 +318,15 @@ known-servers.json
 # what they pushed, in append-only files of its own, one set per version.
 /ocpi/
 
+# Runtime state of ad hoc web payments (payment sessions) and charging tickets
+# (recorded ticket uses and evidence), kept beside the configuration file.
+/webpayments/
+/charging-tickets/
+
+# Files of back ends that connect to this CSMS over SFTP/SSH, kept beside the
+# configuration file.
+/sftp/
+
 # What this CSMS wrote down about its own runs. One file per day, and a record
 # of what this machine did rather than of what the source says - the same
 # reason as the directories above, and the same anchor.
@@ -311,12 +336,16 @@ known-servers.json
 # somebody puts something else in there.
 /logs/
 
-# Its SSH host key, the private half of who this vehicle is to every SSH
-# client: made at the first start with the SSH server on, and kept beside the
-# configuration file. Whoever has it can pose as this vehicle to anybody who
+# Its SSH host key, the private half of who this CSMS is to every SSH client:
+# made at the first start with the SSH server on, and kept beside the
+# configuration file. Whoever has it can pose as this CSMS to anybody who
 # trusted it once - more to lose than the certificate store, and anchored the
 # same way. The public keys allowed to sign in live below /accounts/ already.
 /ssh/
+
+# Generated root password and SSH private key written on a headless/systemd
+# first start when no SSH key was passed. Contains plaintext credentials.
+/first-start.txt
 
 # The sign-in this CSMS was given before it had an accounts directory: one
 # user and a PBKDF2 hash of their password, in a file nothing reads any more.

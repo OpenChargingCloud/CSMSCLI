@@ -70,7 +70,7 @@ namespace cloud.charging.open.Interop
 
             var configuration = new JObject(
                                     new JProperty("nts",  new JObject(new JProperty("groups", new JObject(new JProperty("legal", new JObject(new JProperty("enabled", false))))))),
-                                    new JProperty("ocpp", new JObject(new JProperty("nodeId", Environment.GetEnvironmentVariable("INTEROP_CSMS_ID") ?? CSMSName))),
+                                    new JProperty("ocpp", new JObject(new JProperty("nodeId", CSMSName))),
                                     new JProperty("webSocketServer", new JObject(
                                         new JProperty("enabled",           true),
                                         new JProperty("address",           "127.0.0.1"),
@@ -103,19 +103,8 @@ namespace cloud.charging.open.Interop
             => $"{Environment.NewLine}--- the CSMS:{Environment.NewLine}{String.Join(Environment.NewLine, csmsSaid.TakeLast(60))}" +
                $"{Environment.NewLine}--- the other end:{Environment.NewLine}{String.Join(Environment.NewLine, otherSaid.TakeLast(60))}";
 
-        private async Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
-        {
-
-            var giveUp = DateTimeOffset.UtcNow.AddSeconds(Seconds);
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > giveUp)
-                    Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
+        private Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
+            => InteropHelpers.Until(Condition, What, () => Log, Seconds);
 
         private String TheCSMSDials(String Node, String URL, String Type, String Password = ThePassword)
         {

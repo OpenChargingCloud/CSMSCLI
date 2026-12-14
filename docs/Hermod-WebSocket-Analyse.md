@@ -1,3 +1,5 @@
+> **Archivhinweis:** Diese Analyse dokumentiert die WebSocket-Härtung im Submodul \libs/Hermod\ (Stand Juli 2026) und wurde aus dem Repository-Root hierher verschoben. Einzelne Punkte aus Abschnitt 9 (u. a. WebSocket über HTTP/3) sind inzwischen überholt bzw. im Stack umgesetzt.
+
 # Analyse & Härtung: Hermod HTTP/1.1 WebSocket Server & Client
 
 Datum: 2026-07-19 (aktualisiert) · Basis: `libs/Hermod` @ `4c07a48c` (graphdefined-Merge `7fa61011`) · RFC 6455 / 7692 / 8441

@@ -59,6 +59,7 @@ namespace cloud.charging.open.Interop
 
         private String      directory      = "";
         private TestCA      ca             = default!;
+        private TestCA      flatCA         = default!;
         private TheCSMS     csms           = default!;
         private TheStation  station        = default!;
         private UInt16      port;
@@ -66,36 +67,6 @@ namespace cloud.charging.open.Interop
 
         private readonly ConcurrentQueue<String>  csmsSaid   = new ();
         private readonly ConcurrentQueue<String>  otherSaid  = new ();
-
-        private static UInt16 APortFreeForBoth()
-        {
-
-            for (var attempt = 0; attempt < 200; attempt++)
-            {
-
-                var port = Random.Shared.Next(20000, 32768);
-
-                try
-                {
-
-                    using var udp4 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback,     port));
-                    using var udp6 = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.IPv6Loopback, port));
-
-                    var tcp4 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
-                    tcp4.Start();
-                    tcp4.Stop();
-
-                    return (UInt16) port;
-
-                }
-                catch (System.Net.Sockets.SocketException)
-                { }
-
-            }
-
-            throw new InvalidOperationException("No port free for TCP and UDP was found.");
-
-        }
 
         private String TheStationsIdentityFile()
         {
@@ -132,7 +103,8 @@ namespace cloud.charging.open.Interop
             csmsSaid. Clear();
             otherSaid.Clear();
 
-            ca = TestCA.Create($"Operator CA {Guid.NewGuid()}", WithIntermediate: Environment.GetEnvironmentVariable("INTEROP_FLAT") != "1");
+            ca     = TestCA.Create($"Operator CA {Guid.NewGuid()}", WithIntermediate: true);
+            flatCA = TestCA.Create($"Flat Operator CA {Guid.NewGuid()}", WithIntermediate: false);
 
             #region The CSMS
 
@@ -163,7 +135,7 @@ namespace cloud.charging.open.Interop
 
             station = await TestPorts.StartedOnFreshPorts(() => {
 
-                          port = APortFreeForBoth();
+                          port = InteropHelpers.APortFreeForBoth();
 
                           var stationConfiguration = TestStations.Offline;
 
@@ -201,6 +173,7 @@ namespace cloud.charging.open.Interop
             TestCSMSs.Remove(directory);
 
             ca.Dispose();
+            flatCA.Dispose();
 
         }
 
@@ -208,57 +181,8 @@ namespace cloud.charging.open.Interop
             => $"{Environment.NewLine}--- the CSMS:{Environment.NewLine}{String.Join(Environment.NewLine, csmsSaid.TakeLast(60))}" +
                $"{Environment.NewLine}--- the station:{Environment.NewLine}{String.Join(Environment.NewLine, otherSaid.TakeLast(60))}";
 
-        private async Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
-        {
-
-            var giveUp = DateTimeOffset.UtcNow.AddSeconds(Seconds);
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > giveUp)
-                    Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
-
-        private Byte[] AnIdentity(String Subject)
-        {
-
-            using var key     = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            var request       = new CertificateRequest($"CN={Subject}", key, HashAlgorithmName.SHA256);
-
-            using var issued  = ca.Sign(request.CreateSigningRequestPem(),
-                                        DateTimeOffset.UtcNow.AddDays(-1),
-                                        DateTimeOffset.UtcNow.AddYears(1),
-                                        ClientAuthentication: true);
-
-            using var withKey = issued.CopyWithPrivateKey(key);
-
-            var collection    = new X509Certificate2Collection { withKey };
-
-            // With what is above it, or alone: then whoever lets it in has
-            // to know the intermediate already.
-            if (ca.Intermediate is not null && Environment.GetEnvironmentVariable("INTEROP_LEAFONLY") != "1")
-                collection.Add(ca.Intermediate);
-
-            return collection.Export(X509ContentType.Pkcs12)!;
-
-        }
-
-        private static String KeyPinOf(Byte[] Identity)
-        {
-            var certificates = X509CertificateLoader.LoadPkcs12Collection(Identity, null);
-            try
-            {
-                return KeyPin.FromCertificate(certificates.First(one => one.HasPrivateKey)).ToHex();
-            }
-            finally
-            {
-                foreach (var one in certificates)
-                    one.Dispose();
-            }
-        }
+        private Task Until(Func<Boolean> Condition, String What, Int32 Seconds = 30)
+            => InteropHelpers.Until(Condition, What, () => Log, Seconds);
 
         private String URL
             => $"wss://127.0.0.1:{port}/{CSMSName}";
@@ -266,7 +190,10 @@ namespace cloud.charging.open.Interop
         /// <summary>
         /// What the station writes down of the CSMS that dials it.
         /// </summary>
-        private String TheStationExpects(String? KeyPins = null, Boolean ByCA = false, Boolean BoundOneTimePass = false)
+        private String TheStationExpects(String?  KeyPins           = null,
+                                         TestCA?  ByCA              = null,
+                                         Boolean  KeepIntermediate  = false,
+                                         Boolean  BoundOneTimePass  = false)
         {
 
             // What the CSMS signs in with is its WebSocket login's: a one-time
@@ -291,10 +218,10 @@ namespace cloud.charging.open.Interop
 
             // The operator's authority - with its intermediate kept along,
             // when the CSMS shows its own certificate and nothing above it.
-            if (ByCA)
-                Assert.That(station.ClientTrust.TryAdd((ca.Intermediate is not null && Environment.GetEnvironmentVariable("INTEROP_KEEPINTERMEDIATE") == "1"
-                                                            ? ca.Intermediate.ExportCertificatePem() + "\n"
-                                                            : "") + ca.Certificate.ExportCertificatePem(),
+            if (ByCA is not null)
+                Assert.That(station.ClientTrust.TryAdd((KeepIntermediate && ByCA.Intermediate is not null
+                                                            ? ByCA.Intermediate.ExportCertificatePem() + "\n"
+                                                            : "") + ByCA.Certificate.ExportCertificatePem(),
                                                        "The operator's authority",
                                                        out _, out _, out var trustError),
                             Is.True, trustError);
@@ -374,20 +301,25 @@ namespace cloud.charging.open.Interop
         public async Task WithAClientCertificateKnownByItsKey()
         {
 
-            var identity = AnIdentity("whatever-it-is-called");
-            var inbound  = TheStationExpects(KeyPins: KeyPinOf(identity));
+            var identity = InteropHelpers.AnIdentity(ca, "whatever-it-is-called");
+            var inbound  = TheStationExpects(KeyPins: InteropHelpers.KeyPinOf(identity));
             var dialled  = TheCSMSDials(identity);
 
             await BothAreConnected_AndTheStationAnswers(dialled, inbound);
 
         }
 
-        [Test]
-        public async Task WithAClientCertificateOfTheOperatorsCA_IssuedToItsName()
+        [TestCase(true,  true,  false, TestName = "WithAClientCertificateOfTheOperatorsCA_WithIntermediateChain")]
+        [TestCase(false, false, false, TestName = "WithAClientCertificateOfTheOperatorsCA_FlatCA")]
+        [TestCase(true,  false, true,  TestName = "WithAClientCertificateOfTheOperatorsCA_LeafOnlyIntermediateOnStation")]
+        public async Task WithAClientCertificateOfTheOperatorsCA_IssuedToItsName(Boolean WithIntermediate,
+                                                                                 Boolean SendIntermediate,
+                                                                                 Boolean StationKeepsIntermediate)
         {
 
-            var identity = AnIdentity(CSMSName);
-            var inbound  = TheStationExpects(ByCA: true);
+            var testCA   = WithIntermediate ? ca : flatCA;
+            var identity = InteropHelpers.AnIdentity(testCA, CSMSName, IncludeIntermediate: SendIntermediate);
+            var inbound  = TheStationExpects(ByCA: testCA, KeepIntermediate: StationKeepsIntermediate);
             var dialled  = TheCSMSDials(identity);
 
             await BothAreConnected_AndTheStationAnswers(dialled, inbound);
@@ -398,8 +330,8 @@ namespace cloud.charging.open.Interop
         public async Task WithAClientCertificateIssuedToAnotherName_ItIsTurnedAway()
         {
 
-            var identity = AnIdentity("csms-02");
-            var inbound  = TheStationExpects(ByCA: true);
+            var identity = InteropHelpers.AnIdentity(ca, "csms-02");
+            var inbound  = TheStationExpects(ByCA: ca);
             var dialled  = TheCSMSDials(identity);
 
             await Until(() => csms.ConnectionStates.TryGetValue(dialled, out var state) && state.Status != Status.Connected && state.Said.Contains("403"),

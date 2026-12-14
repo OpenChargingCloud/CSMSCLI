@@ -59,15 +59,15 @@ namespace cloud.charging.open.CSMS.CLI
             FrontendSources:    "libs/CSMS/CSMS/Frontend",
 
             ConfigurationSays:  "where the name servers, the time servers, the OCPP identification, the charging station " +
-                               $"server and the OCPI identity of this CSMS live (default: {WWCPConfigFile.DefaultFileName} " +
+                               $"server, the web payment server, certificate signing and the OCPI identity of this CSMS live (default: {WWCPConfigFile.DefaultFileName} " +
                                 "below the repository root). Without the file the CSMS runs on the system defaults; the " +
                                 "Configuration pages of the web interface write it, and every change there takes effect at once.",
 
             CertificateKinds:   CSMSNode.CertificateKinds,
 
-            CertificatesSays:   "v2gRoot, moRoot, oemRoot and tlsIdentity are kept, and used by nothing in this CSMS yet; the " +
-                                "charging station server's own certificate and the chains it accepts are not in this store, but " +
-                                "on pages of their own."
+            CertificatesSays:   "v2gRoot, moRoot and oemRoot are kept, and used by nothing in this CSMS yet; tlsIdentity is " +
+                                "presented on outbound connections and HTTPS; the charging station server's own certificate " +
+                                "and the chains it accepts are not in this store, but on pages of their own."
 
         );
 
@@ -76,9 +76,9 @@ namespace cloud.charging.open.CSMS.CLI
         #region (private static) WhatToDoAbout(Problem)
 
         /// <summary>
-        /// What somebody can do about the charging station server's port, which
-        /// is set in the configuration file rather than with --port; null for
-        /// the web interface's, which is every node's.
+        /// What somebody can do about the ports set in the configuration file
+        /// rather than with --port: the charging station server's and the web
+        /// payment server's; null for the web interface's, which is every node's.
         /// </summary>
         private static String? WhatToDoAbout(PortUnavailableException Problem)
 
@@ -87,7 +87,12 @@ namespace cloud.charging.open.CSMS.CLI
                    ? "Another copy of this CSMS already running is the usual answer. Stop it, or give the " +
                      "charging station server another port: \"port\" in the \"webSocketServer\" section of the configuration file."
 
-                   : null;
+                   : Problem.Whose == CSMSNode.WebPaymentServerPort
+
+                         ? "Another copy of this CSMS already running is the usual answer. Stop it, or give the " +
+                           "web payment server another port: \"port\" in the \"webPayments\" section of the configuration file."
+
+                         : null;
 
         #endregion
 
@@ -117,6 +122,29 @@ namespace cloud.charging.open.CSMS.CLI
             var withAKey = CSMS.WebSocketLogins.Logins.Count(login => login.Enabled && login.HasSSHKey);
 
             return $"\n{url}\nsubsystem {OCPPSshServer.OCPPSubsystem}, {withAKey} with an SSH key";
+
+        }
+
+        #endregion
+
+        #region (private static) WebPayments(CSMS)
+
+        /// <summary>
+        /// Where the web payment page listens, beside the node's own interfaces,
+        /// when switched on in the configuration file.
+        /// </summary>
+        private static IEnumerable<(String Label, String Value)> WebPayments(CSMSNode CSMS)
+        {
+
+            if (!CSMS.WebPaymentsEnabled || CSMS.WebPaymentURL is null)
+                yield break;
+
+            var line = $"{CSMS.WebPaymentURL}, {CSMS.WebPayments.StationsOrNone.Count} station(s)";
+
+            if (CSMS.WebPayments.PublicBaseURL is not null)
+                line += $"\nreached at {CSMS.WebPayments.PublicBaseURL}";
+
+            yield return ("web payments", line);
 
         }
 
@@ -188,6 +216,7 @@ namespace cloud.charging.open.CSMS.CLI
                 #region What somebody who just started this needs to know
 
                 foreach (var line in csms.Banner(
+                                         BesideTheInterfaces: WebPayments(csms),
                                          OfTheKind: [
                                              ("OCPP node",      $"{csms.Node.Id} ({csms.Node.VendorName} {csms.Node.Model})"),
                                              ("stations",       csms.OCPPServerEnabled

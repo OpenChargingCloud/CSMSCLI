@@ -185,19 +185,8 @@ namespace cloud.charging.open.Interop
                $"{Environment.NewLine}The PKI was asked: {String.Join(", ", est?.Requests ?? [])}" +
                $"{Environment.NewLine}The station key: {station?.StationKeyJSON().ToString(Formatting.None)}";
 
-        private async Task Until(Func<Boolean> Condition, String What)
-        {
-
-            var until = DateTimeOffset.UtcNow + TalkingToTheCSMSTests.Patience;
-
-            while (!Condition())
-            {
-                if (DateTimeOffset.UtcNow > until)
-                    Assert.Fail($"{What} did not happen within {TalkingToTheCSMSTests.Patience.TotalSeconds:0} s.{Log}");
-                await Task.Delay(50);
-            }
-
-        }
+        private Task Until(Func<Boolean> Condition, String What)
+            => InteropHelpers.Until(Condition, What, () => Log, (Int32) TalkingToTheCSMSTests.Patience.TotalSeconds);
 
         #endregion
 
@@ -298,61 +287,93 @@ namespace cloud.charging.open.Interop
             private async Task Answer(TcpClient Client)
             {
 
-                using var client = Client;
-                var stream       = client.GetStream();
-                var head         = new StringBuilder();
+                using var client  = Client;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
-                while (!head.ToString().EndsWith("\r\n\r\n"))
-                {
-                    var one = stream.ReadByte();
-                    if (one < 0) return;
-                    head.Append((Char) one);
-                }
+                var stream = client.GetStream();
+                var buffer = new Byte[4096];
+                var raw    = new List<Byte>();
+                var headEnd = -1;
 
-                var lines   = head.ToString().Split("\r\n");
-                var request = lines[0].Split(' ');
-                var headers = lines.Skip(1).Where(line => line.Contains(':')).ToDictionary(line => line.Split(':', 2)[0].Trim().ToLowerInvariant(), line => line.Split(':', 2)[1].Trim());
-                var body    = new Byte[headers.TryGetValue("content-length", out var length) ? Int32.Parse(length) : 0];
-
-                for (var read = 0; read < body.Length;)
-                    read += await stream.ReadAsync(body.AsMemory(read));
-
-                Requests.Enqueue($"{request[0]} {request[1]}");
-
-                String status;
-                String answer;
-
-                if (request[0] == "POST" && request[1].EndsWith("/simpleenroll"))
+                try
                 {
 
-                    var csr = CertificateRequest.LoadSigningRequest(Convert.FromBase64String(Encoding.ASCII.GetString(body)), HashAlgorithmName.SHA256);
-                    csr.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+                    while (headEnd < 0)
+                    {
+                        var read = await stream.ReadAsync(buffer, timeout.Token);
+                        if (read == 0) return;
+                        for (var i = 0; i < read; i++)
+                            raw.Add(buffer[i]);
 
-                    using var certificate = csr.Create(Root.SubjectName,
-                                                       X509SignatureGenerator.CreateForECDsa(rootKey),
-                                                       DateTimeOffset.UtcNow.AddMinutes(-5),
-                                                       DateTimeOffset.UtcNow.AddDays(200),
-                                                       RandomNumberGenerator.GetBytes(16));
+                        for (var i = Math.Max(0, raw.Count - read - 3); i <= raw.Count - 4; i++)
+                        {
+                            if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
+                            {
+                                headEnd = i + 4;
+                                break;
+                            }
+                        }
+                    }
 
-                    status = "200 OK";
-                    answer = Convert.ToBase64String(new X509Certificate2Collection(certificate).Export(X509ContentType.Pkcs7)!);
+                    var headText = Encoding.ASCII.GetString(raw.GetRange(0, headEnd).ToArray());
+                    var lines    = headText.Split("\r\n");
+                    var request  = lines[0].Split(' ');
+                    var headers  = lines.Skip(1).Where(line => line.Contains(':')).ToDictionary(line => line.Split(':', 2)[0].Trim().ToLowerInvariant(), line => line.Split(':', 2)[1].Trim());
+                    var length   = headers.TryGetValue("content-length", out var len) ? Int32.Parse(len) : 0;
+                    var body     = new Byte[length];
+                    var already  = Math.Min(length, raw.Count - headEnd);
+
+                    if (already > 0)
+                        raw.CopyTo(headEnd, body, 0, already);
+
+                    for (var read = already; read < body.Length;)
+                    {
+                        var chunk = await stream.ReadAsync(body.AsMemory(read), timeout.Token);
+                        if (chunk == 0) return;
+                        read += chunk;
+                    }
+
+                    Requests.Enqueue($"{request[0]} {request[1]}");
+
+                    String status;
+                    String answer;
+
+                    if (request[0] == "POST" && request[1].EndsWith("/simpleenroll"))
+                    {
+
+                        var csr = CertificateRequest.LoadSigningRequest(Convert.FromBase64String(Encoding.ASCII.GetString(body)), HashAlgorithmName.SHA256);
+                        csr.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+
+                        using var certificate = csr.Create(Root.SubjectName,
+                                                           X509SignatureGenerator.CreateForECDsa(rootKey),
+                                                           DateTimeOffset.UtcNow.AddMinutes(-5),
+                                                           DateTimeOffset.UtcNow.AddDays(200),
+                                                           RandomNumberGenerator.GetBytes(16));
+
+                        status = "200 OK";
+                        answer = Convert.ToBase64String(new X509Certificate2Collection(certificate).Export(X509ContentType.Pkcs7)!);
+
+                    }
+                    else if (request[0] == "GET" && request[1].EndsWith("/cacerts"))
+                    {
+                        status = "200 OK";
+                        answer = Convert.ToBase64String(new X509Certificate2Collection(Root).Export(X509ContentType.Pkcs7)!);
+                    }
+                    else
+                    {
+                        status = "404 Not Found";
+                        answer = "no such thing";
+                    }
+
+                    var bytes = Encoding.ASCII.GetBytes(answer);
+
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: application/pkcs7-mime; smime-type=certs-only\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n"), timeout.Token);
+                    await stream.WriteAsync(bytes, timeout.Token);
 
                 }
-                else if (request[0] == "GET" && request[1].EndsWith("/cacerts"))
-                {
-                    status = "200 OK";
-                    answer = Convert.ToBase64String(new X509Certificate2Collection(Root).Export(X509ContentType.Pkcs7)!);
-                }
-                else
-                {
-                    status = "404 Not Found";
-                    answer = "no such thing";
-                }
-
-                var bytes = Encoding.ASCII.GetBytes(answer);
-
-                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: application/pkcs7-mime; smime-type=certs-only\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n"));
-                await stream.WriteAsync(bytes);
+                catch (OperationCanceledException)
+                { }
 
             }
 
@@ -360,6 +381,7 @@ namespace cloud.charging.open.Interop
             {
                 stop.Cancel();
                 listener.Stop();
+                stop.Dispose();
                 Root.Dispose();
                 rootKey.Dispose();
             }

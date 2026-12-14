@@ -501,18 +501,64 @@ local controller. The CSMS itself connects to stations and controllers in
 OCPP 2.1 alone.
 
 
+### Ad hoc web payments and dynamic tariffs
+
+When switched on in the `webPayments` section of `configuration.json`, the CSMS
+starts a dedicated public HTTP server (default port **2353**, separate from the
+administration interface) for ad hoc charging via QR code:
+
+- A charging station displays a TOTP-signed URL for each free EVSE; the CSMS
+  verifies the TOTP, resolves the station's OCPI 2.3.0 `AD_HOC_PAYMENT` tariff,
+  holds the EVSE, runs payment authorization (with a built-in `fake` provider
+  for test benches), starts and stops the session over OCPP 2.1 or OCPP 1.6,
+  and settles line by line into a receipt.
+- For OCPP 2.1 stations, the CSMS pushes ad hoc tariffs to the station display
+  via `SetDefaultTariff` and propagates cheaper mid-session tariff updates via
+  `ChangeTransactionTariff` (dearer tariffs wait for the next charge).
+- Energy is never interpolated across a price change: where the meter signs a
+  reading at the change (OCMF `TX` `"T"`), each period is billed at its own
+  price; otherwise the lower price applies and is flagged as a billing error.
+  Signed OCMF documents and Chargy transparency records are served alongside
+  the receipt.
+
+See [docs/WebPayment-Concept.md](docs/WebPayment-Concept.md) and
+[docs/SignedTariffChange-Proposal.md](docs/SignedTariffChange-Proposal.md).
+
+
+### Charging tickets
+
+An EMSP peered over OCPI 2.3.0 can publish charging-ticket issuers and signed
+revocation status lists. The CSMS fetches both and distributes them to connected
+stations (OCPP 2.1 and OCPP 1.6) so stations can verify tickets offline and
+report signed start evidence back to the CSMS. When configured under
+`certificateSigning.chargingTicketCertificate`, the CSMS also forwards station
+`SignCertificate` requests (`ChargingTicketCertificate`) to the CPO's EST PKI
+so station challenges carry a verifiable chain to the CPO root.
+
+
+### Key pins, rollover and DNS over OCPP
+
+The CSMS tracks OCPP 2.1 key pins and can roll over a local controller's station
+port keys using `KeyValidFrom` / `KeyValidUntil` (without writing read-only
+`ActiveKeyPin`), managed via the web interface and the `keyPins` command. It
+also answers `ResolveDNS` requests from connected charging stations and local
+controllers over OCPP.
+
+
 ### Against the real station and the real local controller
 
 `libs/CSMS` tests the CSMS against the test nodes of WWCP_OCPP. Whether it
 gets along with the nodes that are actually deployed is asked in
 `InteropTests`: the real CSMS, the real charging station and the real local
 controller in one process, each started as its program starts it, over the
-loopback interface - a station signing in with a client certificate or a
-one-time password bound to its TLS session, the CSMS dialling a station and
-a local controller, and reaching a station behind the controller. Station
-and controller are submodules here for this alone, `libs/ChargingStation`
-and `libs/LocalController`, pinned like the libraries: a change on one side
-that the other does not follow turns this red.
+loopback interface - a station signing in with a password, client certificate
+(key pin or CA chain) or a one-time password bound to its TLS session over
+HTTP/3, the CSMS dialling a station and a local controller, reaching a station
+behind the controller, key-pin rollover, ad hoc web payments and tariff changes,
+and end-to-end charging tickets with EST key certification. Station and
+controller are submodules here for this alone, `libs/ChargingStation` and
+`libs/LocalController`, pinned like the libraries: a change on one side that
+the other does not follow turns this red.
 
 ```
 dotnet test InteropTests/InteropTests.csproj
@@ -532,10 +578,9 @@ is the command line above.
 
 ### Your participation
 
-This software is Open Source under the **Affero GPL 3.0 license**.
-We appreciate your participation in this ongoing project, and your help to
-improve it and the e-mobility ICT in general. If you find bugs, want to
-request a feature or send us a pull request, feel free to use the normal
-GitHub features to do so. For this please read the Contributor License
-Agreement carefully and send us a signed copy or use a similar free and
-open license.
+This software is Open Source under the **Affero GPL 3.0 license**
+([LICENSE](LICENSE)). We appreciate your participation in this ongoing project,
+and your help to improve it and e-mobility ICT in general. If you find bugs,
+want to request a feature or send us a pull request, feel free to use the
+normal GitHub features to do so. Contributions are accepted under the same
+AGPL 3.0 license.

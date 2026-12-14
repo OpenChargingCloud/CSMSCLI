@@ -40,6 +40,8 @@ which systemd does not carry out in that container.
   - 2352: the charging stations' OCPP port, and the EMSPs' OCPI over
     WebSockets beside it - `"port"` in the `webSocketServer` section of the
     configuration.
+  - 2353: the public ad hoc web payment page, where switched on - `"port"` in
+    the `webPayments` section of the configuration.
   - 22351: SSH - the command line, and OCPP and OCPI over SSH.
 
   Open in the firewall what is to be reached from elsewhere.
@@ -190,9 +192,13 @@ priority. The CSMS's own log files, one per UTC day, are in
 ## Where its files are
 
 - **`/var/lib/csmscli`:** what the CSMS keeps - its configuration
-  (`configuration.json`), the accounts, the certificates, the logins of the
-  stations, its OCPI files and its SSH host key. This is what to back up. It
-  survives restarts and updates of the program.
+  (`configuration.json`), the accounts, the certificates, the station logins
+  (`websocket-logins.json`), outbound connections (`connections/`), key pins
+  and station PKI state (`ocpp-key-pins.json`, `ocpp-pin-set-signing-key.json`,
+  `ocpp-station-certificates.json`, `ocpp-station-roots.json`), web payment
+  sessions (`webpayments/`), charging ticket records (`charging-tickets/`), its
+  OCPI files and its SSH host key. This is what to back up. It survives
+  restarts and updates of the program.
 - **`/var/log/csmscli`:** its log files.
 - **The journal:** everything it says while it runs.
 
