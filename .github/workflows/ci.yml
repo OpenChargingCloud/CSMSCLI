@@ -65,16 +65,24 @@ jobs:
         uses: actions/cache@v6
         with:
           path: schemas.tar.gz
-          key: iso15118-schemas-${{ hashFiles('libs/WWCP_ISO15118/tools/download-schemas.sh') }}
+          key: iso15118-schemas-ignored-only-${{ hashFiles('libs/WWCP_ISO15118/tools/download-schemas.sh') }}
 
-      # What is worth keeping is the placement rather than the download: every
-      # Schemas/ directory, all of them gitignored, which is why unpacking them
-      # into a checkout later leaves the tree clean for the build stamp.
+      # What is worth keeping is the placement rather than the download: the
+      # files git ignores in every Schemas/ directory, and those alone. Each
+      # directory also has a tracked README.md; packed here on Linux with LF,
+      # it would overwrite the CRLF checkout of the Windows leg, and git calls
+      # a file whose size differs from its index entry modified - the content
+      # the same or not. That stamped CSMSCLI "-dirty" on Windows, through a
+      # modified libs/WWCP_ISO15118. "ignored-only" in the key keeps a tarball
+      # cached before from coming back.
       - name: Fetch them from ISO
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           bash libs/WWCP_ISO15118/tools/download-schemas.sh
-          tar -czf schemas.tar.gz $(find libs/WWCP_ISO15118 -type d -name Schemas | sort)
+          ( cd libs/WWCP_ISO15118 && git ls-files --others --ignored --exclude-standard -- $(find . -type d -name Schemas | sort) ) | sed 's#^#libs/WWCP_ISO15118/#' > schemas.list
+          test -s schemas.list
+          tar -czf schemas.tar.gz -T schemas.list
+          rm schemas.list
 
       - uses: actions/upload-artifact@v7
         with:

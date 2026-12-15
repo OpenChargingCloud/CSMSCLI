@@ -52,10 +52,15 @@ jobs:
       - name: The ISO 15118 submodule, at the commit pinned here
         run: git submodule update --init --depth 1 libs/WWCP_ISO15118
 
+      # Only the files git ignores: the tracked README.md in every Schemas/
+      # directory stays as the checkout made it - see ci.yml.
       - name: Fetch the schemas from ISO
         run: |
           bash libs/WWCP_ISO15118/tools/download-schemas.sh
-          tar -czf schemas.tar.gz $(find libs/WWCP_ISO15118 -type d -name Schemas | sort)
+          ( cd libs/WWCP_ISO15118 && git ls-files --others --ignored --exclude-standard -- $(find . -type d -name Schemas | sort) ) | sed 's#^#libs/WWCP_ISO15118/#' > schemas.list
+          test -s schemas.list
+          tar -czf schemas.tar.gz -T schemas.list
+          rm schemas.list
 
       - uses: actions/upload-artifact@v7
         with:
