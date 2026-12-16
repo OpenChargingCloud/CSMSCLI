@@ -520,6 +520,17 @@ administration interface) for ad hoc charging via QR code:
   price; otherwise the lower price applies and is flagged as a billing error.
   Signed OCMF documents and Chargy transparency records are served alongside
   the receipt.
+- With a `webPayments.evTaler` section, an OCPP 2.1 station's EVSE can also be
+  paid in steps with GNU Taler (EV Taler, see
+  `libs/WWCP_POI/concepts/EVTaler.md`): the page proves the station in the
+  roaming network named by `trustAnchor`, offers each step as an order of the
+  merchant backend at `merchantURL`, checks every offer against the signed
+  prices and the meter's signed readings before showing it, and refunds what
+  was paid and not charged, in a settlement signed with the key in
+  `settlementKeyFile` (a signing key of `operatorId` in that network).
+  `merchantAccessToken` is the backend's bearer token.
+- An app gets the same addresses as JSON: `/p/…` and `/s/…` answer
+  `Accept: application/json` with what the page itself asks the API.
 
 See [docs/WebPayment-Concept.md](docs/WebPayment-Concept.md) and
 [docs/SignedTariffChange-Proposal.md](docs/SignedTariffChange-Proposal.md).
@@ -555,7 +566,8 @@ loopback interface - a station signing in with a password, client certificate
 (key pin or CA chain) or a one-time password bound to its TLS session over
 HTTP/3, the CSMS dialling a station and a local controller, reaching a station
 behind the controller, key-pin rollover, ad hoc web payments and tariff changes,
-and end-to-end charging tickets with EST key certification. Station and
+paying in steps with GNU Taler against a roaming network of WWCP POI and a
+merchant backend of its own, and end-to-end charging tickets with EST key certification. Station and
 controller are submodules here for this alone, `libs/ChargingStation` and
 `libs/LocalController`, pinned like the libraries: a change on one side that
 the other does not follow turns this red.
