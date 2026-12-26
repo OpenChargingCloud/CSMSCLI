@@ -124,10 +124,11 @@ jobs:
         run: dotnet build CSMSCLI.slnx --configuration Release
 
       # Every test project in the solution, which is what makes this different
-      # from the gate: CSMSTests and WWCP_Node_Tests plus Styx, Hermod, Norn,
-      # Urdr, WWCP_Core, the overlay network, WWCP_OCPP v1.6 and v2.1, the
-      # ISO 15118 EXI codec and V2GTP, ChargyCore, DatexII and OpenADR, all
-      # against each other at the versions pinned here.
+      # from the gate: CSMSTests and WWCP_Node_Tests plus Styx,
+      # MetrologicalCBOR.NET, COSE.NET, DCC.NET, Hermod, Norn, Urdr, WWCP_Core,
+      # the overlay network, WWCP_OCPP v1.6 and v2.1, the ISO 15118 EXI codec
+      # and V2GTP, ChargyCore, DatexII and OpenADR, all against each other at
+      # the versions pinned here.
       #
       # Three categories left out, and they are somebody else's decision rather
       # than ours: Hermod marks its live DNS probes "LiveDNS", Norn marks its
@@ -263,13 +264,21 @@ jobs:
       # git submodule status prints "<sha> <path> (<describe>)". Remembered
       # before anything moves, so that afterwards each one can be asked how far
       # it went. --remote ignores the sha recorded here and takes the tip of
-      # each submodule's remote HEAD. Not --recursive: none of them has
-      # submodules of its own.
+      # each submodule's remote HEAD. Not --recursive: the MetrologicalCBOR.NET
+      # that COSE.NET carries as a submodule of its own is not the one the build
+      # takes - Directory.Build.props points it at libs/MetrologicalCBOR.NET,
+      # which moves here like every other.
+      #
+      # The foreach then lays out, inside each moved submodule, the submodules
+      # its tip records, at the shas that tip pins: the checkout above only
+      # knew those of the pinned commits. Not a plain update --init --recursive,
+      # which would put every submodule moved here back to its pin.
       - name: Move every submodule to its tip
         shell: bash
         run: |
           git submodule status | awk '{ print $2, $1 }' > "$RUNNER_TEMP/pinned.txt"
           git submodule update --remote
+          git submodule foreach --quiet 'git submodule update --init --recursive'
           {
             echo '## The submodules at their tips'
             echo

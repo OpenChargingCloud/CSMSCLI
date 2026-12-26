@@ -28,6 +28,7 @@ using Org.BouncyCastle.Math;
 using Org.BouncyCastle.OpenSsl;
 
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.COSE;
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
@@ -75,8 +76,15 @@ namespace cloud.charging.open.Interop
         /// Where the CSMS reads the proofs: the trust anchor of the network.
         /// </summary>
         public String TrustAnchor
+            => TrustAnchorAt(URL.Parse($"http://127.0.0.1:{Server.TCPPort}/RNs/{Id}"));
+
+        /// <summary>
+        /// The trust anchor of the network with the given servers, asked in
+        /// this order.
+        /// </summary>
+        public String TrustAnchorAt(params URL[] URLs)
             => new RoamingNetworkTrustAnchor(Id,
-                                             [ URL.Parse($"http://127.0.0.1:{Server.TCPPort}/RNs/{Id}") ],
+                                             URLs,
                                              [ Key(NetworkParty(Id), POIKeyKind.Identity).Public.Id ]).ToURL();
 
         /// <summary>
@@ -182,6 +190,39 @@ namespace cloud.charging.open.Interop
             return Task.FromResult(new EVTalerHub(id, OperatorId, history, server, api));
 
         }
+
+        #endregion
+
+        #region StatePrice(EVSE, PerKWh)
+
+        /// <summary>
+        /// The operator states a new price a kWh at the EVSE, valid until the
+        /// next one.
+        /// </summary>
+        public void StatePrice(EVSE_Id  EVSE,
+                               Decimal  PerKWh)
+        {
+
+            var key        = Key(OperatorParty(OperatorId), POIKeyKind.Signing);
+            var signer     = new RoamingNetworkCommitSigner(key.Private, key.Public.Id, COSEAlgorithm.ES256, RoamingNetworkCommitSignatureRoles.ChargingStationOperator, OperatorId.ToString());
+            var statement  = signer.StatePrices(Id,
+                                                nameof(EVSE),
+                                                EVSE.ToString(),
+                                                new ChargingPrices([ new ChargingTariffPrices(ChargingTariff_Id.Parse($"{OperatorId}*T_ADHOC"),
+                                                                                              [ new ChargingTariffElement([ new ChargingPriceComponent(ChargingDimensionTypes.ENERGY, PerKWh, StepSize: 1) ]) ]) ]),
+                                                stated is null ? 0 : stated.Sequence + 1,
+                                                stated?.Digest);
+
+            History.TryAddPriceStatement(statement, out var error);
+
+            if (error is not null)
+                throw new InvalidOperationException($"The price was not taken: {error}");
+
+            stated = statement;
+
+        }
+
+        private RoamingNetworkPriceStatement? stated;
 
         #endregion
 
@@ -299,6 +340,73 @@ namespace cloud.charging.open.Interop
 
         #endregion
 
+
+        #region (class) TwoServers
+
+        /// <summary>
+        /// The hub as two servers of its network: "first.example" and
+        /// "second.example". Each can be out of reach, and the first one can
+        /// stay behind: it then says what it said last, whatever came since.
+        /// </summary>
+        public sealed class TwoServers(EVTalerHub Hub) : HttpMessageHandler
+        {
+
+            private readonly HttpMessageInvoker                    network  = new (new SocketsHttpHandler());
+            private readonly ConcurrentDictionary<String, String>  said     = new ();
+
+            public URL      First         => URL.Parse($"http://first.example/RNs/{Hub.Id}");
+            public URL      Second        => URL.Parse($"http://second.example/RNs/{Hub.Id}");
+
+            public Boolean  FirstIsDown    { get; set; }
+            public Boolean  FirstIsBehind  { get; set; }
+            public Boolean  SecondIsDown   { get; set; }
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage  Request,
+                                                                         CancellationToken   CancellationToken)
+            {
+
+                var first = Request.RequestUri!.Host == "first.example";
+                var path  = Request.RequestUri.PathAndQuery;
+
+                if (first ? FirstIsDown : SecondIsDown)
+                    throw new HttpRequestException("out of reach");
+
+                if (!first || !FirstIsBehind)
+                {
+
+                    using var asked   = new HttpRequestMessage(Request.Method, $"http://127.0.0.1:{Hub.Server.TCPPort}{path}");
+                    asked.Headers.Accept.ParseAdd("application/json");
+
+                    using var answer  = await network.SendAsync(asked, CancellationToken);
+                    var       text    = await answer.Content.ReadAsStringAsync(CancellationToken);
+
+                    if (!answer.IsSuccessStatusCode)
+                        return new HttpResponseMessage(answer.StatusCode);
+
+                    if (!first)
+                        return Said(text);
+
+                    said[path] = text;
+
+                }
+
+                return Said(said[path]);
+
+            }
+
+            private static HttpResponseMessage Said(String Text)
+                => new (HttpStatusCode.OK) { Content = new StringContent(Text, Encoding.UTF8, "application/json") };
+
+            protected override void Dispose(Boolean Disposing)
+            {
+                if (Disposing)
+                    network.Dispose();
+                base.Dispose(Disposing);
+            }
+
+        }
+
+        #endregion
 
         #region (class) FakeMerchant
 

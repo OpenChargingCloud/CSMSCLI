@@ -529,6 +529,9 @@ administration interface) for ad hoc charging via QR code:
   was paid and not charged, in a settlement signed with the key in
   `settlementKeyFile` (a signing key of `operatorId` in that network).
   `merchantAccessToken` is the backend's bearer token.
+  A server of that network that says an older price than one seen before is
+  passed over, with a warning in the log; where no other one answers, the page
+  offers no EV Taler. What was seen is kept in memory, until a restart.
 - An app gets the same addresses as JSON: `/p/…` and `/s/…` answer
   `Accept: application/json` with what the page itself asks the API.
 

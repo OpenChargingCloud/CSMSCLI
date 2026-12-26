@@ -92,9 +92,16 @@
     <Project Path="libs/WWCP_POI/WWCP_POI3_Tests/WWCP_POI3_Tests.csproj" Id="7edd0cc2-64b9-46a5-851b-dd456be3a8f0" />
   </Folder>
   <Folder Name="/Dependencies/Vanaheimr/">
+    <Project Path="libs/COSE.NET/COSE/COSE.csproj" />
+    <Project Path="libs/COSE.NET/COSETests/COSETests.csproj" />
+    <Project Path="libs/DCC.NET/DCC/DCC.csproj" />
+    <Project Path="libs/DCC.NET/DCC.Portable/DCC.Portable.csproj" />
+    <Project Path="libs/DCC.NET/DCCTests/DCCTests.csproj" />
     <Project Path="libs/Hermod/Hermod/Hermod.csproj" />
     <Project Path="libs/Hermod/HermodTests/HermodTests.csproj" />
     <Project Path="libs/MCP/MCP/MCP.csproj" />
+    <Project Path="libs/MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj" />
+    <Project Path="libs/MetrologicalCBOR.NET/MetrologicalCBORTests/MetrologicalCBORTests.csproj" />
     <Project Path="libs/Norn/Norn/Norn.csproj" />
     <Project Path="libs/Norn/NornTests/NornTests.csproj" />
     <Project Path="libs/Styx/Styx/Styx.csproj" />

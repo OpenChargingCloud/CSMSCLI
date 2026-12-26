@@ -416,6 +416,111 @@ namespace cloud.charging.open.Interop
 
         #endregion
 
+        #region AnOlderPriceThanSeen_IsNotSold_ByAServerThatStayedBehind()
+
+        /// <summary>
+        /// A price stated without an end is valid until the next one, so a
+        /// server of the roaming network that never got the next one still
+        /// says the old one, validly signed. Once the page has seen the new
+        /// price, it passes such a server over and says so in the log; where no
+        /// other server answers, EV Taler is not offered rather than sold at the
+        /// old price.
+        /// </summary>
+        [Test]
+        public async Task AnOlderPriceThanSeen_IsNotSold_ByAServerThatStayedBehind()
+        {
+
+            #region The roaming network, at two servers
+
+            var operatorId  = ChargingStationOperator_Id.Parse($"{csms!.PartyId.CountryCode}*{csms.PartyId.PartyId}");
+            var evseId      = EVSE_Id.Parse($"{operatorId}*E{StationName}*1");
+
+            await using var hub = await EVTalerHub.Start(operatorId,
+                                                         ChargingStation_Id.Parse($"{operatorId}*S{StationName}"),
+                                                         evseId,
+                                                         "SNSIGN",
+                                                         Convert.FromHexString(SigningMeter.PublicKey),
+                                                         0.60m);
+
+            using var servers = new EVTalerHub.TwoServers(hub);
+
+            var keyFile = Path.Combine(directory, "evtaler-settlement.key.pem");
+            hub.WriteSettlementKey(keyFile);
+            hub.StatePrice(evseId, 0.65m);
+
+            configuration["webPayments"]!["evTaler"] = new Newtonsoft.Json.Linq.JObject(
+                                                           new Newtonsoft.Json.Linq.JProperty("trustAnchor",          hub.TrustAnchorAt(servers.First, servers.Second)),
+                                                           new Newtonsoft.Json.Linq.JProperty("operatorId",           operatorId.ToString()),
+                                                           new Newtonsoft.Json.Linq.JProperty("merchantURL",          EVTalerHub.MerchantURL),
+                                                           new Newtonsoft.Json.Linq.JProperty("merchantAccessToken",  EVTalerHub.AccessToken),
+                                                           new Newtonsoft.Json.Linq.JProperty("settlementKeyFile",    keyFile)
+                                                       );
+
+            await csms.DisposeAsync();
+            csms = null;
+            csms = await StartedCSMS();
+
+            csms.EVTalerMerchantHandler  = hub.Merchant;
+            csms.EVTalerProofHandler     = servers;
+            // Every question asks the servers.
+            csms.EVTalerProofLifetime    = TimeSpan.Zero;
+
+            #endregion
+
+            await AStationThatDials("OCPP2.1");
+
+            using var phone = Phone();
+
+            var session = await ScannedAndChecked(phone);
+
+            async Task<String?> PriceNow()
+            {
+                var options = await Get(phone, $"api/sessions/{session}/evtaler");
+                return options["rates"]?.Value<String>("perKWh") ?? options.Value<String>("reason");
+            }
+
+            Boolean PassedOver()
+                => csmsSaid.Any(message => message.StartsWith($"'{servers.First}'", StringComparison.Ordinal) &&
+                                           message.Contains("is passed over"));
+
+            Assert.That(await PriceNow(), Is.EqualTo("0.65"), Log);
+
+            // The next price reaches the second server alone, and the page sees it there.
+            servers.FirstIsBehind  = true;
+            hub.StatePrice(evseId, 0.79m);
+            servers.FirstIsDown    = true;
+
+            var price = await PriceNow();
+
+            Assert.Multiple(() => {
+                Assert.That(price,             Is.EqualTo("0.79"), Log);
+                Assert.That(PassedOver(),      Is.False, "a server out of reach is not one that stayed behind");
+            });
+
+            // The first one is back, and says the old price.
+            servers.FirstIsDown    = false;
+
+            price = await PriceNow();
+
+            Assert.Multiple(() => {
+                Assert.That(price,             Is.EqualTo("0.79"), "sold at the price of the server that stayed behind");
+                Assert.That(PassedOver(),      Is.True, Log);
+            });
+
+            // Nobody else answers: no EV Taler, rather than the old price.
+            servers.SecondIsDown   = true;
+
+            Assert.That(await PriceNow(), Is.EqualTo("evTalerFailed"), Log);
+
+            // It caught up.
+            servers.FirstIsBehind  = false;
+
+            Assert.That(await PriceNow(), Is.EqualTo("0.79"), Log);
+
+        }
+
+        #endregion
+
     }
 
 }
