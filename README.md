@@ -531,7 +531,18 @@ administration interface) for ad hoc charging via QR code:
   `merchantAccessToken` is the backend's bearer token.
   A server of that network that says an older price than one seen before is
   passed over, with a warning in the log; where no other one answers, the page
-  offers no EV Taler. What was seen is kept in memory, until a restart.
+  offers no EV Taler. What was seen is kept in `webpayments/evtaler-seen.json`,
+  so that this holds after a restart, too. Its signatures are not checked again
+  when it is read: only the CSMS should be able to write it. A file that cannot
+  be read is put aside as `evtaler-seen.json.unreadable`, with a warning in the
+  log, and what was seen starts anew.
+  An operator that begins the count of its price statements anew says nothing
+  but older ones from then on. `evTaler` lists what was seen, and
+  `evTaler forget <roaming network>` forgets it - for all EVSEs of that
+  network at once, and only at the console or with the right to edit the
+  roaming (`roaming:edit`), which the administrators have. The next valid answer
+  is then taken as the first one, also an older one: check first that every
+  server of the network says the new prices.
 - An app gets the same addresses as JSON: `/p/…` and `/s/…` answer
   `Accept: application/json` with what the page itself asks the API.
 

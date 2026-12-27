@@ -196,9 +196,9 @@ priority. The CSMS's own log files, one per UTC day, are in
   (`websocket-logins.json`), outbound connections (`connections/`), key pins
   and station PKI state (`ocpp-key-pins.json`, `ocpp-pin-set-signing-key.json`,
   `ocpp-station-certificates.json`, `ocpp-station-roots.json`), web payment
-  sessions (`webpayments/`), charging ticket records (`charging-tickets/`), its
-  OCPI files and its SSH host key. This is what to back up. It survives
-  restarts and updates of the program.
+  sessions and the EV Taler prices seen last (`webpayments/`), charging ticket
+  records (`charging-tickets/`), its OCPI files and its SSH host key.
+  This is what to back up. It survives restarts and updates of the program.
 - **`/var/log/csmscli`:** its log files.
 - **The journal:** everything it says while it runs.
 

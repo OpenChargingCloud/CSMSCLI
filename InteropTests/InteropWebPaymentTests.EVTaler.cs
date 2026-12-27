@@ -521,6 +521,121 @@ namespace cloud.charging.open.Interop
 
         #endregion
 
+        #region AnOlderPriceThanSeen_IsNotSold_AfterARestart_UntilItIsForgottenByHand()
+
+        /// <summary>
+        /// What was seen outlives a restart: the server that stayed behind is
+        /// the only one the restarted CSMS reaches, and its old price is passed
+        /// over as before. Forgotten by hand - for an operator that began
+        /// counting its prices anew -, the first valid answer is taken again.
+        /// </summary>
+        [Test]
+        public async Task AnOlderPriceThanSeen_IsNotSold_AfterARestart_UntilItIsForgottenByHand()
+        {
+
+            #region The roaming network, at two servers
+
+            var operatorId  = ChargingStationOperator_Id.Parse($"{csms!.PartyId.CountryCode}*{csms.PartyId.PartyId}");
+            var evseId      = EVSE_Id.Parse($"{operatorId}*E{StationName}*1");
+
+            await using var hub = await EVTalerHub.Start(operatorId,
+                                                         ChargingStation_Id.Parse($"{operatorId}*S{StationName}"),
+                                                         evseId,
+                                                         "SNSIGN",
+                                                         Convert.FromHexString(SigningMeter.PublicKey),
+                                                         0.60m);
+
+            using var servers = new EVTalerHub.TwoServers(hub);
+
+            var keyFile = Path.Combine(directory, "evtaler-settlement.key.pem");
+            hub.WriteSettlementKey(keyFile);
+            hub.StatePrice(evseId, 0.65m);
+
+            configuration["webPayments"]!["evTaler"] = new Newtonsoft.Json.Linq.JObject(
+                                                           new Newtonsoft.Json.Linq.JProperty("trustAnchor",          hub.TrustAnchorAt(servers.First, servers.Second)),
+                                                           new Newtonsoft.Json.Linq.JProperty("operatorId",           operatorId.ToString()),
+                                                           new Newtonsoft.Json.Linq.JProperty("merchantURL",          EVTalerHub.MerchantURL),
+                                                           new Newtonsoft.Json.Linq.JProperty("merchantAccessToken",  EVTalerHub.AccessToken),
+                                                           new Newtonsoft.Json.Linq.JProperty("settlementKeyFile",    keyFile)
+                                                       );
+
+            async Task Restarted()
+            {
+
+                await csms!.DisposeAsync();
+                csms = null;
+                csms = await StartedCSMS();
+
+                csms.EVTalerMerchantHandler  = hub.Merchant;
+                csms.EVTalerProofHandler     = servers;
+                // Every question asks the servers.
+                csms.EVTalerProofLifetime    = TimeSpan.Zero;
+
+            }
+
+            await Restarted();
+
+            #endregion
+
+            await AStationThatDials("OCPP2.1");
+
+            using var phone = Phone();
+
+            var session = await ScannedAndChecked(phone);
+
+            async Task<String?> PriceNow()
+            {
+                var options = await Get(phone, $"api/sessions/{session}/evtaler");
+                return options["rates"]?.Value<String>("perKWh") ?? options.Value<String>("reason");
+            }
+
+            Assert.That(await PriceNow(), Is.EqualTo("0.65"), Log);
+
+            // The next price reaches the second server alone, and the page sees it there.
+            servers.FirstIsBehind  = true;
+            hub.StatePrice(evseId, 0.79m);
+            servers.FirstIsDown    = true;
+
+            Assert.That(await PriceNow(), Is.EqualTo("0.79"), Log);
+
+            // The CSMS starts anew, and reaches the one that stayed behind alone.
+            servers.FirstIsDown    = false;
+            servers.SecondIsDown   = true;
+            csmsSaid.Clear();
+
+            await Restarted();
+
+            await Until(() => csms!.IsConnected(StationName), "The station dialling the restarted CSMS again", Seconds: 90);
+            await Until(() => EVSEAtTheLocation(csms!)?.Value<String>("status") == "AVAILABLE" &&
+                              OnTheDisplay["qrCode"]?.Type == Newtonsoft.Json.Linq.JTokenType.Object,
+                        "The EVSE standing available again, with its QR code");
+
+            session = await ScannedAndChecked(phone);
+
+            var price = await PriceNow();
+
+            Assert.Multiple(() => {
+                Assert.That(price,     Is.EqualTo("evTalerFailed"), "sold at the old price after the restart" + Log);
+                Assert.That(csmsSaid,  Has.Some.StartsWith($"'{servers.First}'").And.Contains("is passed over"));
+            });
+
+            // The other one is back.
+            servers.SecondIsDown   = false;
+
+            Assert.That(await PriceNow(), Is.EqualTo("0.79"), Log);
+
+            // Forgotten by hand: the first valid answer is taken, and it is the
+            // first server's, whatever it is worth.
+            using var console      = new cloud.charging.open.CSMS.CommandLine.CSMSCLI(csms!);
+
+            Assert.That(await console.Execute("evTaler"),                   Has.Some.StartsWith($"{hub.Id}: ").And.Contains("with 1 price statement(s)"));
+            Assert.That(await console.Execute($"evTaler forget {hub.Id}"),  Has.Length.EqualTo(1).And.Some.Contains("are forgotten"));
+            Assert.That(await PriceNow(),                                   Is.EqualTo("0.65"), Log);
+
+        }
+
+        #endregion
+
     }
 
 }
