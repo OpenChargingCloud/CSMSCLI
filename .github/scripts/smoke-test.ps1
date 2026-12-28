@@ -105,6 +105,16 @@ try {
         Start-Sleep -Seconds 1
     }
 
+    # The banner comes last, after every server is up: a CSMS stopped as soon as
+    # they answered may not have said yet what it was built from. So it is waited
+    # for, up to the first entry below that one, which is when it is said in full.
+    for ($i = 0; $i -lt 40; $i++) {
+        $said = @(Get-Content $stdoutLog -ErrorAction SilentlyContinue) -join "`n"
+        if ($said -match '(?m)^  built from[^\n]*\n(?:   [^\n]*\n)*  \S') { break }
+        if ($proc.HasExited) { break }
+        Start-Sleep -Milliseconds 500
+    }
+
     $wasRunning = -not $proc.HasExited
     if ($wasRunning) {
         $proc.Kill($true)

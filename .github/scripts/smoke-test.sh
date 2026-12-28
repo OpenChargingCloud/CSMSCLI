@@ -67,6 +67,15 @@ for _ in $(seq 1 10); do
     sleep 1
 done
 
+# The banner comes last, after every server is up: a CSMS stopped as soon as
+# they answered may not have said yet what it was built from. So it is waited
+# for, up to the first entry below that one, which is when it is said in full.
+for _ in $(seq 1 40); do
+    awk '/^  built from/ { f = 1; next } f && /^  [^ ]/ { d = 1; exit } END { exit !d }' "$tmp/console.log" && break
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+done
+
 # Asked before it is stopped, so that the answer below means something.
 running=0
 kill -0 "$pid" 2>/dev/null && running=1
