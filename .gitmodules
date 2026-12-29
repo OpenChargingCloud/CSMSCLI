@@ -4,6 +4,9 @@
 [submodule "libs/Hermod"]
 	path = libs/Hermod
 	url = https://github.com/Vanaheimr/Hermod.git
+[submodule "libs/TOTP.NET"]
+	path = libs/TOTP.NET
+	url = https://github.com/Vanaheimr/TOTP.NET.git
 [submodule "libs/Norn"]
 	path = libs/Norn
 	url = https://github.com/Vanaheimr/Norn.git

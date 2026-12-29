@@ -106,6 +106,8 @@
     <Project Path="libs/Norn/NornTests/NornTests.csproj" />
     <Project Path="libs/Styx/Styx/Styx.csproj" />
     <Project Path="libs/Styx/StyxTests/StyxTests.csproj" />
+    <Project Path="libs/TOTP.NET/TOTP/TOTP.csproj" />
+    <Project Path="libs/TOTP.NET/TOTPTests/TOTPTests.csproj" />
     <Project Path="libs/Urdr/Urdr/Urdr.csproj" />
     <Project Path="libs/Urdr/UrdrTests/UrdrTests.csproj" />
   </Folder>
