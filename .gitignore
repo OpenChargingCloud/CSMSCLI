@@ -323,6 +323,10 @@ known-servers.json
 /webpayments/
 /charging-tickets/
 
+# Transactions started with a roaming partner's card, with the card's UID and
+# what its meter said, until their charge detail records are taken.
+/roaming-charges/
+
 # Files of back ends that connect to this CSMS over SFTP/SSH, kept beside the
 # configuration file.
 /sftp/
