@@ -601,11 +601,19 @@ namespace cloud.charging.open.Interop
             // The CSMS starts anew, and reaches the one that stayed behind alone.
             servers.FirstIsDown    = false;
             servers.SecondIsDown   = true;
-            csmsSaid.Clear();
+            csmsSaid.   Clear();
+            stationSaid.Clear();
 
             await Restarted();
 
             await Until(() => csms!.IsConnected(StationName), "The station dialling the restarted CSMS again", Seconds: 90);
+
+            // The location kept its status over the restart, and says nothing of
+            // whether the CSMS heard how the EVSE stands - and a code of an EVSE
+            // it never heard of is "invalid". Heard, it gives the EVSE its tariff.
+            await Until(() => stationSaid.Any(line => line.StartsWith("The CSMS gave EVSE 1 the tariff")),
+                        "The restarted CSMS hearing how the EVSE stands");
+
             await Until(() => EVSEAtTheLocation(csms!)?.Value<String>("status") == "AVAILABLE" &&
                               OnTheDisplay["qrCode"]?.Type == Newtonsoft.Json.Linq.JTokenType.Object,
                         "The EVSE standing available again, with its QR code");
