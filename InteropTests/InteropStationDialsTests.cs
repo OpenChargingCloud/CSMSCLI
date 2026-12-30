@@ -365,7 +365,7 @@ namespace cloud.charging.open.Interop
 
             var before = stationSaid.Count(line => line.Contains("the CSMS accepted this station's OCPP"));
 
-            csms = await StartedCSMS();
+            csms = await InteropHelpers.StartedAgain(StartedCSMS);
 
             await Until(() => csms.IsConnected(StationName), "The station dialling the restarted CSMS again", Seconds: 90);
             await Until(() => StationTakesItForConnected(id), "The station taking the restarted CSMS for connected");

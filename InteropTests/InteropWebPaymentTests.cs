@@ -618,7 +618,7 @@ namespace cloud.charging.open.Interop
             await csms!.DisposeAsync();
             csms = null;
 
-            csms = await StartedCSMS();
+            csms = await InteropHelpers.StartedAgain(StartedCSMS);
 
             using var again = Phone();
 

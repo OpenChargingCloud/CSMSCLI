@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -24,6 +25,8 @@ using NUnit.Framework;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 
+using cloud.charging.open.protocols.WWCP.Node;
+using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using cloud.charging.open.LocalController.Tests;
 
 namespace cloud.charging.open.Interop
@@ -56,6 +59,35 @@ namespace cloud.charging.open.Interop
                 if (DateTimeOffset.UtcNow > giveUp)
                     Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log()}");
                 await Task.Delay(delay);
+            }
+
+        }
+
+        /// <summary>
+        /// A node started again, on the ports it had before: up to 90 seconds
+        /// where one of them is taken.
+        /// </summary>
+        /// <remarks>
+        /// No other port will do, as somebody dials that one. While the node was
+        /// away the operating system may have given it to a connection somebody
+        /// else opened: on Linux it is gone until a minute after that one has
+        /// ended. A first start just takes another port, see
+        /// <see cref="TestPorts.StartedOnFreshPorts"/>.
+        /// </remarks>
+        /// <param name="Start">What makes the node, on its ports, and starts it.</param>
+        public static async Task<TNode> StartedAgain<TNode>(Func<Task<TNode>> Start)
+        {
+
+            for (var waiting = Stopwatch.StartNew(); ; )
+            {
+                try
+                {
+                    return await Start();
+                }
+                catch (PortUnavailableException) when (waiting.Elapsed < TimeSpan.FromSeconds(90))
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1));
+                }
             }
 
         }
