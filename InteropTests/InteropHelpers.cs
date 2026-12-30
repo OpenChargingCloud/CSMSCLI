@@ -21,13 +21,19 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 
 using cloud.charging.open.protocols.WWCP.Node;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
+using cloud.charging.open.CSMS.Tests;
+using cloud.charging.open.ChargingStation.Tests;
 using cloud.charging.open.LocalController.Tests;
+
+using TheCSMS        = cloud.charging.open.CSMS.CSMS;
+using TheStation     = cloud.charging.open.ChargingStation.ChargingStation;
 
 namespace cloud.charging.open.Interop
 {
@@ -60,6 +66,76 @@ namespace cloud.charging.open.Interop
                     Assert.Fail($"{What} did not happen within {Seconds} seconds.{Log()}");
                 await Task.Delay(delay);
             }
+
+        }
+
+        /// <summary>
+        /// A CSMS started, on other ports than those of its configuration where
+        /// one of them is taken by the time it is bound - and on those alone
+        /// where it is started again.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="TestPorts.StartedOnFreshPorts"/> asks for a new node at
+        /// every attempt, and one made of the same configuration would ask for
+        /// the same port: the configuration is given another one.
+        /// </remarks>
+        /// <param name="Directory">Its directory.</param>
+        /// <param name="Configuration">Its configuration, which keeps the ports it was given in the end.</param>
+        /// <param name="Again">Whether it is to come back on the ports it had, see <see cref="StartedAgain"/>.</param>
+        public static Task<TheCSMS> StartedCSMS(String   Directory,
+                                                JObject  Configuration,
+                                                Boolean  Again = false)
+        {
+
+            var attempt = 0;
+
+            return TestPorts.StartedOnFreshPorts(() => {
+
+                       if (attempt++ > 0 && !Again)
+                           foreach (var server in new[] { "webSocketServer", "webPayments" })
+                               if (Configuration[server]?["port"] is not null)
+                                   Configuration[server]!["port"] = TestPorts.Free().ToUInt16();
+
+                       return TestCSMSs.New(Directory, Configuration);
+
+                   });
+
+        }
+
+        /// <summary>
+        /// A station started and booted as by <see cref="TestStations.Booted"/>,
+        /// and followed whichever station that is.
+        /// </summary>
+        /// <remarks>
+        /// Where one of its ports was taken, another station is made of its
+        /// directory and started instead. A test that listens to the log of the
+        /// first one alone never hears that the other was accepted.
+        /// </remarks>
+        /// <param name="Station">The station, not started, and followed already.</param>
+        /// <param name="Directory">Its directory.</param>
+        /// <param name="Follow">What a test does with a station it is to hear of: called for one made instead.</param>
+        public static async Task<TheStation> Booted(TheStation          Station,
+                                                    String              Directory,
+                                                    Action<TheStation>  Follow)
+        {
+
+            var attempt = 0;
+
+            var started = await TestPorts.StartedOnFreshPorts(() => {
+
+                              if (attempt++ == 0)
+                                  return Station;
+
+                              var instead = TestStations.New(Directory);
+                              Follow(instead);
+                              return instead;
+
+                          });
+
+            // Not waited for, as TestStations.Booted does not either.
+            _ = started.SendBootNotifications();
+
+            return started;
 
         }
 

@@ -239,7 +239,7 @@ namespace cloud.charging.open.Interop
 
                 await csms.DisposeAsync();
                 csms = null;
-                csms = await InteropHelpers.StartedAgain(StartedCSMS);
+                csms = await InteropHelpers.StartedAgain(() => StartedCSMS(Again: true));
 
                 csms.EVTalerMerchantHandler = hub.Merchant;
 
@@ -458,7 +458,7 @@ namespace cloud.charging.open.Interop
 
             await csms.DisposeAsync();
             csms = null;
-            csms = await InteropHelpers.StartedAgain(StartedCSMS);
+            csms = await InteropHelpers.StartedAgain(() => StartedCSMS(Again: true));
 
             csms.EVTalerMerchantHandler  = hub.Merchant;
             csms.EVTalerProofHandler     = servers;
@@ -564,7 +564,7 @@ namespace cloud.charging.open.Interop
 
                 await csms!.DisposeAsync();
                 csms = null;
-                csms = await InteropHelpers.StartedAgain(StartedCSMS);
+                csms = await InteropHelpers.StartedAgain(() => StartedCSMS(Again: true));
 
                 csms.EVTalerMerchantHandler  = hub.Merchant;
                 csms.EVTalerProofHandler     = servers;

@@ -97,7 +97,7 @@ namespace cloud.charging.open.Interop
                                     ))
                                 ));
 
-            csms = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(Path.Combine(directory, "csms"), configuration));
+            csms = await InteropHelpers.StartedCSMS(Path.Combine(directory, "csms"), configuration);
 
             csms.Log.OnLogged += entry => csmsSaid.Enqueue(entry.Message);
 
@@ -173,7 +173,10 @@ namespace cloud.charging.open.Interop
 
             var made = TestStations.New(stationDirectory, stationConfig);
 
-            made.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+            void Follow(TheStation one)
+                => one.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+
+            Follow(made);
 
             Assert.That(made.Connections.TryAddPasswordAuthentication(User_Id.Parse(StationName), ThePassword, I18NString.Create("CSMS login"), out var login, out var error),
                         Is.True, error);
@@ -185,7 +188,7 @@ namespace cloud.charging.open.Interop
                                                           OCPPVersion: Version),
                         Is.True, error);
 
-            station = await TestStations.Booted(made, stationDirectory);
+            station = await InteropHelpers.Booted(made, stationDirectory, Follow);
 
         }
 

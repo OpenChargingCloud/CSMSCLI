@@ -91,10 +91,10 @@ namespace cloud.charging.open.Interop
 
         }
 
-        private async Task<TheCSMS> StartedCSMS()
+        private async Task<TheCSMS> StartedCSMS(Boolean Again = false)
         {
 
-            var started = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(Path.Combine(directory, "csms"), configuration));
+            var started = await InteropHelpers.StartedCSMS(Path.Combine(directory, "csms"), configuration, Again);
 
             // The port is the one the station dials: a CSMS started again
             // must come back on it, not on a fresh one.
@@ -146,13 +146,20 @@ namespace cloud.charging.open.Interop
             var stationDirectory  = Path.Combine(directory, "station");
             var made              = TestStations.New(stationDirectory, TestStations.Offline);
 
-            made.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+            void Follow(TheStation one)
+            {
 
-            // How long the station waits before it dials again after a final
-            // answer such as a 401: five minutes and at most an hour, unless
-            // a test cannot wait that long.
-            if (Retry    is not null) made.FinalAnswerRetry     = Retry.Value;
-            if (RetryMax is not null) made.FinalAnswerRetryMax  = RetryMax.Value;
+                one.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+
+                // How long the station waits before it dials again after a final
+                // answer such as a 401: five minutes and at most an hour, unless
+                // a test cannot wait that long.
+                if (Retry    is not null) one.FinalAnswerRetry     = Retry.Value;
+                if (RetryMax is not null) one.FinalAnswerRetryMax  = RetryMax.Value;
+
+            }
+
+            Follow(made);
 
             // Over TLS the station believes the authority that issued the
             // certificate of the CSMS's station port, and nothing else.
@@ -174,7 +181,7 @@ namespace cloud.charging.open.Interop
                                                           OCPPVersion: Version),
                         Is.True, error);
 
-            station = await TestStations.Booted(made, stationDirectory);
+            station = await InteropHelpers.Booted(made, stationDirectory, Follow);
 
             return id!;
 
@@ -365,7 +372,7 @@ namespace cloud.charging.open.Interop
 
             var before = stationSaid.Count(line => line.Contains("the CSMS accepted this station's OCPP"));
 
-            csms = await InteropHelpers.StartedAgain(StartedCSMS);
+            csms = await InteropHelpers.StartedAgain(() => StartedCSMS(Again: true));
 
             await Until(() => csms.IsConnected(StationName), "The station dialling the restarted CSMS again", Seconds: 90);
             await Until(() => StationTakesItForConnected(id), "The station taking the restarted CSMS for connected");
@@ -412,7 +419,7 @@ namespace cloud.charging.open.Interop
             webSocketServer["subprotocols"]          = new JArray("ocpp2.1");
             webSocketServer["reachableAs"]           = new JArray("127.0.0.1");
 
-            csms = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(tlsDirectory, configuration));
+            csms = await InteropHelpers.StartedCSMS(tlsDirectory, configuration);
             csms.Log.OnLogged += entry => csmsSaid.Enqueue(entry.Message);
 
             Assert.That(csms.WebSocketLogins.TrySetPasswordAuthentication(User_Id.Parse(StationName), ThePassword, null, I18NString.Create("The charging station"), out var error),

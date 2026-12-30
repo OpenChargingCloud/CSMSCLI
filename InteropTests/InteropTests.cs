@@ -80,7 +80,7 @@ namespace cloud.charging.open.Interop
                                     ))
                                 );
 
-            csms = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(Path.Combine(directory, "csms"), configuration));
+            csms = await InteropHelpers.StartedCSMS(Path.Combine(directory, "csms"), configuration);
             csms.Log.OnLogged += entry => csmsSaid.Enqueue(entry.Message);
 
         }
@@ -143,9 +143,12 @@ namespace cloud.charging.open.Interop
             var stationDirectory = Path.Combine(directory, "station");
             var station          = TestStations.New(stationDirectory, configuration);
 
-            station.Log.OnLogged += entry => otherSaid.Enqueue(entry.Message);
+            void Follow(TheStation one)
+                => one.Log.OnLogged += entry => otherSaid.Enqueue(entry.Message);
 
-            station = await TestStations.Booted(station, stationDirectory);
+            Follow(station);
+
+            station = await InteropHelpers.Booted(station, stationDirectory, Follow);
             toDispose.Add(station);
 
             var url = $"ws://127.0.0.1:{port}/{CSMSName}";

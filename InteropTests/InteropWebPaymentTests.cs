@@ -151,10 +151,10 @@ namespace cloud.charging.open.Interop
         /// The CSMS, on the ports it had before where it is started again: the
         /// station dials the one, the phone keeps the address of the other.
         /// </summary>
-        private async Task<TheCSMS> StartedCSMS()
+        private async Task<TheCSMS> StartedCSMS(Boolean Again = false)
         {
 
-            var started = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(Path.Combine(directory, "csms"), configuration));
+            var started = await InteropHelpers.StartedCSMS(Path.Combine(directory, "csms"), configuration, Again);
 
             configuration["webSocketServer"]!["port"] = started.OCPPServerSettings.TCPPort!.Value.ToUInt16();
             configuration["webPayments"]!    ["port"] = started.WebPaymentPort!.Value.ToUInt16();
@@ -219,7 +219,10 @@ namespace cloud.charging.open.Interop
 
             var made = TestStations.New(stationDirectory, stationConfig);
 
-            made.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+            void Follow(TheStation one)
+                => one.Log.OnLogged += entry => stationSaid.Enqueue(entry.Message);
+
+            Follow(made);
 
             Assert.That(made.Connections.TryAddPasswordAuthentication(User_Id.Parse(StationName), ThePassword, I18NString.Create("CSMS login"), out var login, out var error),
                         Is.True, error);
@@ -231,7 +234,7 @@ namespace cloud.charging.open.Interop
                                                           OCPPVersion: Version),
                         Is.True, error);
 
-            station = await TestStations.Booted(made, stationDirectory);
+            station = await InteropHelpers.Booted(made, stationDirectory, Follow);
 
             await Until(() => csms.IsConnected(StationName), "The CSMS taking the station for connected");
 
@@ -618,7 +621,7 @@ namespace cloud.charging.open.Interop
             await csms!.DisposeAsync();
             csms = null;
 
-            csms = await InteropHelpers.StartedAgain(StartedCSMS);
+            csms = await InteropHelpers.StartedAgain(() => StartedCSMS(Again: true));
 
             using var again = Phone();
 

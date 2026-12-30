@@ -97,7 +97,7 @@ namespace cloud.charging.open.Interop
                                     ))
                                 );
 
-            csms = await TestPorts.StartedOnFreshPorts(() => TestCSMSs.New(Path.Combine(directory, "csms"), configuration));
+            csms = await InteropHelpers.StartedCSMS(Path.Combine(directory, "csms"), configuration);
             csms.Log.OnLogged += entry => csmsSaid.Enqueue(entry.Message);
 
             Assert.That(csms.Certificates.Import(Encoding.ASCII.GetBytes(ca.Certificate.ExportCertificatePem()),
